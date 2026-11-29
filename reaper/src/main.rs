@@ -281,7 +281,7 @@ fn main() {
                 }),
         )
         // Tracks
-        .action(
+        .slider_and_dial(
             Action::slider("track-volume", "Track Volume", reaper::MIN_DB, reaper::MAX_DB)
                 .icon("volume-2")
                 .unit("dB")
@@ -305,8 +305,9 @@ fn main() {
                     ctx.fan_out_by(&["track"], shown);
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("track-pan", "Track Pan", -100.0, 100.0)
                 .icon("move-horizontal")
                 .unit("%")
@@ -331,7 +332,8 @@ fn main() {
                     ctx.fan_out_by(&["track"], shown);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(track_toggle("mute", "Mute", "MUTE", ("volume-2", "volume-x"), Track::muted))
         .action(track_toggle("solo", "Solo", "SOLO", ("headphones", "headphones"), Track::soloed))
         .action(track_toggle("record-arm", "Record Arm", "RECARM", ("circle", "circle-dot"), Track::armed))
@@ -349,8 +351,8 @@ fn main() {
                 })
                 .on_press(|_| Ok(())),
         )
-        .action(
-            Action::slider("select-track", "Select Track (dial)", 0.0, 256.0)
+        .slider_and_dial(
+            Action::slider("select-track", "Select Track", 0.0, 256.0)
                 .icon("list-music")
                 .step(1.0)
                 .live(POLL, |_| {
@@ -379,6 +381,7 @@ fn main() {
                     ctx.set_visual(Visual::new().state(target).label(label));
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .run()
 }

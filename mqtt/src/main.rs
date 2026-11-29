@@ -246,8 +246,8 @@ fn main() {
                 ])
                 .live(POLL, show_value),
         )
-        .action(
-            Action::slider("dial", "Value Dial", 0.0, 100.0)
+        .slider_and_dial(
+            Action::slider("value", "Value", 0.0, 100.0)
                 .icon("sliders-horizontal")
                 .unit("%")
                 .inputs(vec![
@@ -257,7 +257,7 @@ fn main() {
                     input::text("max", "To").placeholder("100").default_value("100"),
                     input::text("decimals", "Decimals").placeholder("0").default_value("0"),
                     input::text("step", "Step (% of the range)").placeholder("5").default_value("5"),
-                    input::text("state_topic", "State topic (optional)").placeholder("zigbee2mqtt/desk_lamp").with("help", "Where the device reports the current value, so the dial starts from it."),
+                    input::text("state_topic", "State topic (optional)").placeholder("zigbee2mqtt/desk_lamp").with("help", "Where the device reports the current value, so it starts from the device's value."),
                     input::text("state_path", "State JSON path (optional)").placeholder("brightness"),
                     qos_input(),
                     retain_input(),
@@ -287,7 +287,8 @@ fn main() {
                     ctx.set_visual(Visual::new().state(pct.round()).label(number));
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .run()
 }
 

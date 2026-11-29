@@ -97,12 +97,12 @@ fn counter_label(name: &str, v: i64) -> String {
     format!("{name}\n{v}")
 }
 
-/// Show counter `name` on every Counter key and Counter Dial with that name.
+/// Show counter `name` on every Counter key and Counter value with that name.
 fn show_counter(ctx: &Ctx, name: &str, v: i64) {
     let filter = json!({ "name": ctx.inputs["name"].clone() });
     let rt = ctx.runtime();
     rt.notify_visual_matching("counter", &filter, Visual::new().state(v).label(counter_label(name, v)));
-    rt.notify_visual_matching("counter-dial", &filter, Visual::new().state(v));
+    rt.notify_visual_matching("counter-value", &filter, Visual::new().state(v));
     // This key too, in case its name input is empty and the filter didn't match it.
     if ctx.action_id == "counter" {
         ctx.set_visual(Visual::new().state(v).label(counter_label(name, v)));
@@ -268,8 +268,8 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
-            Action::slider("counter-dial", "Counter Dial", -LIMIT as f64, LIMIT as f64)
+        .slider_and_dial(
+            Action::slider("counter-value", "Counter Value", -LIMIT as f64, LIMIT as f64)
                 .icon("hash")
                 .step(1.0)
                 .inputs(vec![name_input(), input::text("step", "Per tick").placeholder("1").default_value("1")])
@@ -285,7 +285,13 @@ fn main() {
                     show_counter(ctx, &name, v);
                     Ok(())
                 }),
-        )
+                |d| d.on_press(|ctx| {
+                    let name = counter_name(&ctx.inputs);
+                    let v = update_counter(&name, |_| 0)?;
+                    show_counter(ctx, &name, v);
+                    Ok(())
+                }),
+            )
         .action(
             Action::button("dice", "Roll Dice")
                 .icon("dices")
