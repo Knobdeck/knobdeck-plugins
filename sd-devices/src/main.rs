@@ -8,6 +8,7 @@ mod manager;
 mod model;
 mod session;
 mod spec;
+mod usb;
 
 use std::sync::Arc;
 
@@ -33,7 +34,14 @@ fn plugin(manager: Arc<Manager>) -> Plugin {
 fn main() {
     let manager = Arc::new(Manager::default());
     // The USB bus comes with the real device module; until then nothing is found.
-    let mut bus: Box<dyn Bus> = Box::new(NoBus);
+    // The HID bus; a machine without HID support finds nothing.
+    let mut bus: Box<dyn Bus> = match usb::UsbBus::new() {
+        Ok(b) => Box::new(b),
+        Err(e) => {
+            knobdeck_sdk::log(format!("usb: {e}"));
+            Box::new(NoBus)
+        }
+    };
     let scanner = manager.clone();
     std::thread::spawn(move || loop {
         let m = scanner.clone();
