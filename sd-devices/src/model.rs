@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use knobdeck_sdk::render::{self, DialArt, KeyArt, Look};
+use knobdeck_sdk::render::{self, CarouselItem, DialArt, KeyArt, Look, Placed};
 
 use crate::spec::Spec;
 use serde_json::{json, Value};
@@ -34,7 +34,36 @@ pub struct Tile {
     pub value: Option<f32>,
     /// A dial slot's `(index, count)`.
     pub position: Option<(usize, usize)>,
+    /// A dial slot's layout (`single`, `stack`, `wheel`, `trigger`).
+    pub layout: String,
+    /// A wheel's or a trigger's actions as shown: before / press / after, or left / press / right.
+    pub window: Vec<Option<Entry>>,
 }
+
+/// One action on a wheel's or trigger's display, with its own icon.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Entry {
+    pub title: String,
+    pub icon: Option<(String, u32, u32)>,
+    pub picture: bool,
+}
+
+/// An icon descriptor of the host: its image id and the size of one frame.
+fn icon_desc(v: &Value) -> Option<(String, u32, u32)> {
+    let i = v.as_object()?;
+    Some((i.get("id")?.as_str()?.to_owned(), i.get("w")?.as_u64()? as u32, i.get("h")?.as_u64()? as u32))
+}
+
+/// A slide: the wheel turned and the actions move one place over `SLIDE_MS`.
+#[derive(Debug, Clone)]
+struct Slide {
+    start: u64,
+    /// 1 = to the next action (they move left), -1 = to the one before.
+    dir: i32,
+    from: Vec<Option<Entry>>,
+}
+
+const SLIDE_MS: u64 = 160;
 
 impl Tile {
     fn from_json(v: &Value) -> Option<Tile> {
@@ -63,6 +92,21 @@ impl Tile {
             error: v["error"].is_string(),
             value,
             position: v["dial"].as_object().map(|d| (d.get("index").and_then(Value::as_u64).unwrap_or(0) as usize, d.get("count").and_then(Value::as_u64).unwrap_or(0) as usize)),
+            layout: v["dial"]["layout"].as_str().unwrap_or("").to_owned(),
+            window: v["dial"]["items"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|e| {
+                            e.is_object().then(|| Entry {
+                                title: e["title"].as_str().unwrap_or_default().to_owned(),
+                                icon: icon_desc(&e["icon"]),
+                                picture: e["icon"]["image"].as_bool().unwrap_or(false),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         })
     }
 }
@@ -103,6 +147,8 @@ pub struct Deck<'f> {
     /// Time in ms since the deck began (the animations' clock) and the frame each animated tile shows.
     clock: u64,
     shown: HashMap<String, usize>,
+    /// Wheels that are sliding now, by tile id.
+    slides: HashMap<String, Slide>,
     /// Icon images already reported missing.
     missing: std::sync::Mutex<std::collections::HashSet<String>>,
 }
@@ -119,7 +165,7 @@ pub enum Applied {
 
 impl<'f> Deck<'f> {
     pub fn new(spec: Spec, look: Look, font: Option<render::FontRef<'f>>) -> Self {
-        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None, clock: 0, shown: HashMap::new(), missing: Default::default() }
+        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None, clock: 0, shown: HashMap::new(), slides: HashMap::new(), missing: Default::default() }
     }
 
     /// `assets` event: images the tiles name.
@@ -166,6 +212,20 @@ impl<'f> Deck<'f> {
         };
         // Only tiles this model has (a view made for a bigger layout is cut to it).
         let changed: Vec<Tile> = changed.into_iter().filter(|t| self.fits(t)).collect();
+        // A wheel that moved one place slides (not on a whole-screen picture: those are too slow for it).
+        if self.screen.is_none() {
+            for t in &changed {
+                let Some(old) = self.tiles.get(&t.id) else { continue };
+                if t.layout == "wheel" && t.window.len() == 3 && old.window.len() == 3 && t.position != old.position {
+                    if let (Some((a, n)), Some((b, _))) = (old.position, t.position) {
+                        if n >= 2 {
+                            let dir = if (b + n - a) % n == 1 { 1 } else { -1 };
+                            self.slides.insert(t.id.clone(), Slide { start: self.clock, dir, from: old.window.clone() });
+                        }
+                    }
+                }
+            }
+        }
         let draws: Vec<Draw> = changed.iter().filter_map(|t| self.draw(t)).collect();
         for t in changed {
             self.tiles.insert(t.id.clone(), t);
@@ -226,7 +286,12 @@ impl<'f> Deck<'f> {
 
     /// Whether any tile on the deck is animated.
     pub fn animates(&self) -> bool {
-        self.tiles.values().any(|t| self.animated(t))
+        !self.slides.is_empty() || self.tiles.values().any(|t| self.animated(t))
+    }
+
+    /// The animation clock, in ms: set before an event is applied so a slide starts at its time.
+    pub fn set_clock(&mut self, ms: u64) {
+        self.clock = ms;
     }
 
     /// A tile that plays: several frames, and the image that holds them has arrived.
@@ -244,6 +309,16 @@ impl<'f> Deck<'f> {
             .filter(|t| self.shown.get(&t.id) != Some(&self.frame_of(t)))
             .map(|t| t.id.clone())
             .collect();
+        // Sliding wheels redraw at every tick until they arrive.
+        let sliding: Vec<String> = self.slides.keys().cloned().collect();
+        let mut changed = changed;
+        for id in &sliding {
+            if !changed.contains(id) {
+                changed.push(id.clone());
+            }
+        }
+        self.slides.retain(|_, s| ms.saturating_sub(s.start) < SLIDE_MS);
+        // (a slide that ended is drawn once more, at its end, below: its tile is in `changed`)
         if changed.is_empty() {
             return Vec::new();
         }
@@ -338,6 +413,12 @@ impl<'f> Deck<'f> {
                 let base = self.under(self.spec.key_rect(index));
                 Some(Draw::Key { index, image: render::render_key_on(&art, self.spec.key_px, &self.look, self.font.as_ref(), base.as_ref()) })
             }
+            "dials" if t.col < self.spec.dials && t.window.len() == 3 => {
+                // A wheel or a trigger: its actions in a row, the middle one bigger.
+                let (w, h) = self.spec.section_px;
+                let base = self.under(self.spec.section_rect(t.col));
+                Some(Draw::Section { index: t.col, image: self.carousel(t, w, h, base.as_ref()) })
+            }
             "dials" if t.col < self.spec.dials => {
                 let art = DialArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, value: t.value, position: t.position, error: t.error };
                 let (w, h) = self.spec.section_px;
@@ -346,6 +427,52 @@ impl<'f> Deck<'f> {
             }
             _ => None,
         }
+    }
+
+    /// The first frame of an icon image (frames sit side by side).
+    fn entry_icon(&self, e: &Entry) -> Option<render::RgbaImage> {
+        let (id, w, h) = e.icon.as_ref()?;
+        let atlas = self.images.get(id)?;
+        let (w, h) = ((*w).min(atlas.width()).max(1), (*h).min(atlas.height()).max(1));
+        Some(render::image::imageops::crop_imm(atlas, 0, 0, w, h).to_image())
+    }
+
+    /// A wheel's or a trigger's section: the actions before, at and after the one a press runs, or
+    /// mid-slide the ones moving over.
+    fn carousel(&self, t: &Tile, w: u32, h: u32, base: Option<&render::RgbaImage>) -> render::RgbaImage {
+        // (offset, entry) pairs: static, or the union of the old and the new places while sliding.
+        let mut placed: Vec<(f32, &Entry)> = Vec::new();
+        match self.slides.get(&t.id).filter(|s| self.clock.saturating_sub(s.start) < SLIDE_MS) {
+            Some(s) => {
+                let p = self.clock.saturating_sub(s.start) as f32 / SLIDE_MS as f32;
+                let p = 1.0 - (1.0 - p).powi(2);
+                let (list, first): (Vec<&Option<Entry>>, f32) = if s.dir > 0 {
+                    (vec![&s.from[0], &s.from[1], &s.from[2], &t.window[2]], -1.0)
+                } else {
+                    (vec![&t.window[0], &s.from[0], &s.from[1], &s.from[2]], -2.0)
+                };
+                for (i, e) in list.into_iter().enumerate() {
+                    if let Some(e) = e {
+                        // Turning to the next: everything moves left by `p` places; to the one before: right.
+                        placed.push((first + i as f32 - p * s.dir as f32, e));
+                    }
+                }
+            }
+            None => {
+                for (i, e) in t.window.iter().enumerate() {
+                    if let Some(e) = e {
+                        placed.push((i as f32 - 1.0, e));
+                    }
+                }
+            }
+        }
+        let icons: Vec<Option<render::RgbaImage>> = placed.iter().map(|(_, e)| self.entry_icon(e)).collect();
+        let items: Vec<Placed<'_>> = placed
+            .iter()
+            .zip(&icons)
+            .map(|((offset, e), icon)| Placed { offset: *offset, item: CarouselItem { title: &e.title, icon: icon.as_ref(), picture: e.picture } })
+            .collect();
+        render::render_carousel_on(&items, w, h, &self.look, self.font.as_ref(), base)
     }
 
     fn key_tile(&self, index: usize) -> Option<&Tile> {
@@ -503,6 +630,48 @@ mod tests {
         assert!(draws.len() > 1 && !d.layered());
         // Nothing to take away: nothing happens.
         assert_eq!(d.apply("background", &json!({ "full": null, "strip": null })).0, Applied::Nothing);
+    }
+
+    fn colour_png(c: [u8; 3]) -> Vec<u8> {
+        use render::image::{ImageBuffer, ImageFormat, Rgba};
+        let mut img = ImageBuffer::from_pixel(16, 16, Rgba([c[0], c[1], c[2], 255]));
+        img.put_pixel(0, 0, Rgba([0, 0, 0, 255])); // two colours: a picture, not a glyph
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    fn wheel_tile(index: usize, ids: [&str; 3]) -> Value {
+        let item = |id: &str| json!({ "title": id, "icon": { "id": id, "w": 16, "h": 16, "frames": 1, "image": true } });
+        let mut t = tile("w", "dials", 0, 0, "dial_slot");
+        t["dial"] = json!({ "layout": "wheel", "index": index, "count": 3, "item": "x", "items": [item(ids[0]), item(ids[1]), item(ids[2])], "focus": [1] });
+        t
+    }
+
+    #[test]
+    fn a_wheel_shows_three_actions_with_their_own_icons_and_slides_when_it_turns() {
+        let mut d = deck();
+        d.add_assets(&[("red".into(), colour_png([220, 0, 0])), ("green".into(), colour_png([0, 220, 0])), ("blue".into(), colour_png([0, 0, 220]))]);
+        let (_, draws) = d.apply("deck-view", &view(1, vec![wheel_tile(0, ["blue", "red", "green"])]));
+        let Draw::Section { image, .. } = &draws[0] else { panic!() };
+        // Before (blue) left, the one a press runs (red) in the middle and bigger, after (green) right.
+        assert!(image.get_pixel(100, 40)[0] > 150, "red in the middle");
+        assert!(image.get_pixel(38, 40)[2] > 80, "blue on the left");
+        assert!(image.get_pixel(162, 40)[1] > 80, "green on the right");
+        // The wheel turns one place to the next action: its tile now has green in the middle.
+        d.set_clock(1000);
+        let (a, draws) = d.apply("deck-tiles", &json!({ "rev": 2, "base": 1, "tiles": [wheel_tile(1, ["red", "green", "blue"])] }));
+        assert_eq!(a, Applied::Draw(1));
+        assert!(d.animates(), "it slides");
+        let Draw::Section { image: first, .. } = &draws[0] else { panic!() };
+        assert!(first.get_pixel(100, 40)[0] > 150, "the first frame is where it was: still red in the middle");
+        let mid = d.tick(1080);
+        let Draw::Section { image: halfway, .. } = &mid[0] else { panic!() };
+        assert_ne!(halfway.as_raw(), first.as_raw(), "a frame in between");
+        let end = d.tick(1200);
+        let Draw::Section { image: last, .. } = &end[0] else { panic!() };
+        assert!(last.get_pixel(100, 40)[1] > 150, "green is in the middle when it arrives");
+        assert!(!d.animates(), "and it stops");
     }
 
     #[test]

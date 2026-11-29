@@ -67,7 +67,6 @@ impl Manager {
                 }
             }
             let mut next_try = std::time::Instant::now() + REOPEN;
-            let began = std::time::Instant::now();
             loop {
                 let mut l = live.lock().unwrap();
                 let Live { session, dev } = &mut *l;
@@ -78,7 +77,7 @@ impl Manager {
                         break;
                     }
                 }
-                if session.animates() && session.tick(began.elapsed().as_millis() as u64, dev.as_mut()).is_err() {
+                if session.animates() && session.tick(dev.as_mut()).is_err() {
                     break;
                 }
                 match dev.next_input(POLL) {
