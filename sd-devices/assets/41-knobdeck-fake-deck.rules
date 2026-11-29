@@ -1,0 +1,4 @@
+# Dev only: lets your user create and open the fake Stream Deck + (examples/fake_usb.rs).
+# /dev/uhid: group input (your user is in it). The virtual device's hidraw node: your seat's user.
+KERNEL=="uhid", SUBSYSTEM=="misc", GROUP="input", MODE="0660"
+SUBSYSTEM=="hidraw", SUBSYSTEMS=="hid", KERNELS=="0003:0FD9:0084.*", MODE="0660", TAG+="uaccess"

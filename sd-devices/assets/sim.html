@@ -1,0 +1,61 @@
+<!doctype html><meta charset="utf-8"><title>sd-devices simulator</title>
+<style>
+body{background:#16181c;color:#cfd3da;font:14px system-ui;margin:0;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;user-select:none}
+#bar{display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:center}
+label{display:flex;gap:5px;align-items:center;cursor:pointer}
+button{background:#2a2d33;color:#cfd3da;border:1px solid #3a3e46;border-radius:6px;padding:3px 9px;cursor:pointer}
+#wrap{position:relative}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}
+#screens{position:absolute;inset:0}
+#screens img,#screens div{position:absolute;display:block}
+#screens .off{background:transparent}
+#mock{position:absolute;inset:0;pointer-events:none}
+#hit div{position:absolute}
+.key{cursor:pointer}.key:active{outline:3px solid #6aa0ff}
+.sec{cursor:pointer}
+.knob{border-radius:50%;cursor:pointer;touch-action:none}.knob:active{outline:3px solid #6aa0ff}
+#dialbtns{display:flex;gap:14px}.d{display:flex;gap:4px;align-items:center}
+</style>
+<div id="bar"><b id="model"></b><span id="status"></span><button id="plug"></button><span id="bright"></span>
+<label><input type="checkbox" id="lscreens" checked> Screens (what the USB side sends)</label>
+<label><input type="checkbox" id="lmock" checked> Device mock-up</label></div>
+<div id="wrap"><div id="stage"><div id="screens"></div><img id="mock" src="/mockup.svg" alt=""><div id="hit"></div></div></div>
+<div id="dialbtns"></div>
+<p style="max-width:600px;opacity:.7;text-align:center">Layer 1 is the device's one 800 x 480 screen: the exact JPEGs the plugin writes (keys 120 x 120, strip sections 200 x 100) at their places on it. Layer 2 is a mock-up body over it. Keys: press and hold. Strip: click a section (= that dial's press). Knobs: click to press, scroll to turn.</p>
+<script>
+const $=id=>document.getElementById(id);let L=null,last=-1;
+const post=u=>fetch(u,{method:'POST'});
+function place(el,r){el.style.left=r.x+'px';el.style.top=r.y+'px';el.style.width=r.w+'px';el.style.height=r.h+'px'}
+function fit(){if(!L)return;const k=Math.max(.2,Math.min((innerWidth-32)/L.w,(innerHeight-190)/L.h));
+  $('stage').style.transform=`scale(${k})`;$('wrap').style.width=L.w*k+'px';$('wrap').style.height=L.h*k+'px'}
+async function build(s){
+  $('model').textContent=s.model;L=await (await fetch('/layout')).json();
+  const st=$('stage');st.style.width=L.w+'px';st.style.height=L.h+'px';
+  const scr=$('screens'),hit=$('hit');scr.innerHTML='';hit.innerHTML='';
+  const bg=document.createElement('div');bg.style.background='#000';place(bg,L.screen);scr.appendChild(bg);
+  L.keys.forEach((r,i)=>{const im=document.createElement('img');im.id='k'+i;im.className='off';place(im,r);scr.appendChild(im);
+    const h=document.createElement('div');h.className='key';place(h,r);
+    h.onmousedown=()=>{h.dataset.d=1;post('/in/keydown/'+i)};h.onmouseup=h.onmouseleave=()=>{if(h.dataset.d){delete h.dataset.d;post('/in/keyup/'+i)}};hit.appendChild(h)});
+  L.sections.forEach((r,i)=>{const im=document.createElement('img');im.id='s'+i;im.className='off';place(im,r);scr.appendChild(im);
+    const h=document.createElement('div');h.className='sec';place(h,r);h.onclick=()=>post('/in/tap/'+i);hit.appendChild(h)});
+  const row=$('dialbtns');row.innerHTML='';
+  L.dials.forEach((d,i)=>{const h=document.createElement('div');h.className='knob';place(h,{x:d.x-d.r,y:d.y-d.r,w:d.r*2,h:d.r*2});
+    h.onclick=()=>post('/in/press/'+i);h.onwheel=ev=>{ev.preventDefault();post(`/in/turn/${i}/${ev.deltaY<0?1:-1}`)};hit.appendChild(h);
+    const b=document.createElement('div');b.className='d';b.innerHTML=`<button>◀</button><span>dial ${i+1}</span><button>▶</button>`;
+    const [l,r]=b.querySelectorAll('button');l.onclick=()=>post(`/in/turn/${i}/-1`);r.onclick=()=>post(`/in/turn/${i}/1`);row.appendChild(b)});
+  fit();addEventListener('resize',fit)}
+$('lscreens').onchange=e=>$('screens').style.visibility=e.target.checked?'visible':'hidden';
+$('lmock').onchange=e=>$('mock').style.visibility=e.target.checked?'visible':'hidden';
+async function tick(){
+  try{const s=await (await fetch('/state')).json();
+    if(!L)await build(s);
+    $('status').textContent=s.plugged?'plugged in':'unplugged';$('plug').textContent=s.plugged?'Unplug':'Plug in';
+    $('plug').onclick=()=>post('/plug/'+(s.plugged?0:1));$('bright').textContent='brightness '+s.brightness+'%';
+    $('screens').style.opacity=s.brightness/100;
+    if(s.v!==last){last=s.v;
+      s.keys.forEach((on,i)=>{const el=$('k'+i);if(!el)return;if(on){el.className='';el.src=`/key/${i}?v=${s.v}`}else{el.className='off';el.removeAttribute('src')}});
+      s.sections.forEach((on,i)=>{const el=$('s'+i);if(!el)return;if(on){el.className='';el.src=`/section/${i}?v=${s.v}`}else{el.className='off';el.removeAttribute('src')}})}
+  }catch(e){$('status').textContent='plugin not reachable'}
+  setTimeout(tick,250)}
+tick();
+</script>
