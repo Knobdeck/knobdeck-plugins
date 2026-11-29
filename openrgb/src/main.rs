@@ -253,7 +253,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("brightness", "Brightness", 0.0, 100.0)
                 .icon("sun")
                 .unit("%")
@@ -291,7 +291,8 @@ fn main() {
                     ctx.fan_out_by(&["device"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .run()
 }
 

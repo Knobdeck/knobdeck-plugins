@@ -209,13 +209,14 @@ fn main() {
         .query("controls-all", |q| Ok(control_options(&q.inputs, |_| true)));
 
     for &(key, label, icon, _) in SLIDERS {
-        plugin = plugin.action(
+        plugin = plugin.slider_and_dial(
             Action::slider(key, label, 0.0, 100.0)
                 .icon(icon)
                 .unit("%")
                 .inputs(vec![camera_input(), step_input()])
                 .live(POLL, move |ic| live_range(&ic.inputs, Some(key.to_string())))
                 .on_adjust(move |ctx| adjust(ctx, key)),
+            |d| d,
         );
     }
     for &(key, label) in TOGGLES {
@@ -231,7 +232,7 @@ fn main() {
     }
 
     plugin
-        .action(
+        .slider_and_dial(
             Action::slider("control", "Camera Control", 0.0, 100.0)
                 .icon("sliders-horizontal")
                 .unit("%")
@@ -241,6 +242,7 @@ fn main() {
                     Some(key) => adjust(ctx, &key),
                     None => ctx.fail("Pick a control first"),
                 }),
+            |d| d,
         )
         .action(
             Action::toggle("switch", "Camera Switch")

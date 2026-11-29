@@ -131,7 +131,7 @@ fn query_fail<T>(q: &knobdeck_sdk::QueryCtx, e: Error) -> Result<T> {
     q.fail(e.message().to_string())
 }
 
-/// A 0–255 segment value (`sx` speed, `ix` intensity) on a dial, shown in %.
+/// A 0–255 segment value (`sx` speed, `ix` intensity), shown in %.
 fn level_slider(id: &str, label: &str, field: &'static str, icon: &str) -> Action {
     Action::slider(id, label, 0.0, 100.0)
         .icon(icon)
@@ -199,7 +199,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("brightness", "Brightness", 0.0, 100.0)
                 .icon("sun")
                 .unit("%")
@@ -224,7 +224,8 @@ fn main() {
                     ctx.fan_out_by(&["device"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("set-brightness", "Set Brightness").icon("sun").inputs(vec![device_input(), input::text("value", "Brightness (%)").placeholder("50").default_value("50")]).on_press(|ctx| {
             let Some(v) = ctx.input_f64("value").filter(|v| (1.0..=100.0).contains(v)) else {
                 return ctx.fail("Brightness must be 1–100");
@@ -274,8 +275,8 @@ fn main() {
                     set_segments(&ctx.inputs, json!({"fx": fx}))
                 }),
         )
-        .action(
-            Action::slider("effect-dial", "Effect (dial)", 0.0, 255.0)
+        .slider_and_dial(
+            Action::slider("effect", "Effect", 0.0, 255.0)
                 .icon("sparkles")
                 .step(1.0)
                 .inputs(vec![device_input(), segment_input()])
@@ -300,7 +301,8 @@ fn main() {
                     ctx.set_visual(Visual::new().state(target).label(name));
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::wheel("effects-wheel", "Effects Wheel")
                 .icon("sparkles")
@@ -316,8 +318,8 @@ fn main() {
                     set_segments(&ctx.inputs, json!({"fx": fx}))
                 }),
         )
-        .action(level_slider("speed", "Effect Speed", "sx", "gauge"))
-        .action(level_slider("intensity", "Effect Intensity", "ix", "flame"))
+        .slider_and_dial(level_slider("speed", "Effect Speed", "sx", "gauge"), |d| d)
+        .slider_and_dial(level_slider("intensity", "Effect Intensity", "ix", "flame"), |d| d)
         .action(
             Action::button("palette", "Palette")
                 .icon("palette")

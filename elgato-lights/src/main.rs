@@ -112,7 +112,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("brightness", "Brightness", 0.0, 100.0)
                 .icon("sun")
                 .unit("%")
@@ -129,14 +129,15 @@ fn main() {
                     ctx.fan_out_by(&["light"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("set-brightness", "Set Brightness").icon("sun").inputs(vec![light_input(), input::text("value", "Brightness (%)").placeholder("50").default_value("50")]).on_press(|ctx| {
             let Some(v) = ctx.input_f64("value").filter(|v| (0.0..=100.0).contains(v)) else {
                 return ctx.fail("Brightness must be 0–100");
             };
             set_all(&ctx.inputs, json!({"on": 1, "brightness": v.round().max(3.0) as i64})).map(|_| ())
         }))
-        .action(
+        .slider_and_dial(
             Action::slider("temperature", "Temperature", 2900.0, 7000.0)
                 .icon("thermometer")
                 .unit("K")
@@ -160,7 +161,8 @@ fn main() {
                     ctx.fan_out_by(&["light"], s["temperature"].as_i64().map_or(target as i64, lights::api_to_kelvin));
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("set-temperature", "Set Temperature").icon("thermometer").inputs(vec![light_input(), input::text("value", "Temperature (K, 2900–7000)").placeholder("5000").default_value("5000")]).on_press(|ctx| {
             let Some(k) = ctx.input_f64("value").filter(|k| (2900.0..=7000.0).contains(k)) else {
                 return ctx.fail("Temperature must be 2900–7000 K");

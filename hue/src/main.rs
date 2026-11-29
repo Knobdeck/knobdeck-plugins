@@ -141,7 +141,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("brightness", "Brightness", 0.0, 100.0)
                 .icon("sun")
                 .unit("%")
@@ -165,14 +165,15 @@ fn main() {
                     ctx.fan_out_by(&["target"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("set-brightness", "Set Brightness").icon("sun").inputs(vec![target_input(), input::text("value", "Brightness (%)").placeholder("50").default_value("50")]).on_press(|ctx| {
             let Some(v) = ctx.input_f64("value").filter(|v| (0.0..=100.0).contains(v)) else {
                 return ctx.fail("Brightness must be 0–100");
             };
             write(&ctx.inputs, if v == 0.0 { json!({"on": false}) } else { json!({"on": true, "bri": hue::pct_to_bri(v)}) })
         }))
-        .action(
+        .slider_and_dial(
             Action::slider("temperature", "Color Temperature", 2000.0, 6500.0)
                 .icon("thermometer")
                 .unit("K")
@@ -194,7 +195,8 @@ fn main() {
                     ctx.fan_out_by(&["target"], target.round());
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("set-color", "Set Color").icon("palette").inputs(vec![target_input(), input::text("color", "Color (#RRGGBB)").placeholder("#FF8800").default_value("#FF8800")]).on_press(|ctx| {
             let Some(xy) = hue::hex_to_xy(&ctx.input_str("color")) else {
                 return ctx.fail("Color must look like #FF8800");

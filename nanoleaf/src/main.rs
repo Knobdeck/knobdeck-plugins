@@ -113,7 +113,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("brightness", "Brightness", 0.0, 100.0)
                 .icon("sun")
                 .unit("%")
@@ -130,8 +130,9 @@ fn main() {
                     ctx.fan_out_by(&["device"], target);
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("temperature", "Color Temperature", 1200.0, 6500.0)
                 .icon("thermometer")
                 .unit("K")
@@ -154,7 +155,8 @@ fn main() {
                     ctx.fan_out_by(&["device"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("set-color", "Set Color").icon("palette").inputs(vec![device_input(), input::text("color", "Color (#RRGGBB)").placeholder("#FF8800").default_value("#FF8800")]).on_press(|ctx| {
             let Some((h, s, b)) = leaf::hex_to_hsb(&ctx.input_str("color")) else {
                 return ctx.fail("Color must look like #FF8800");
