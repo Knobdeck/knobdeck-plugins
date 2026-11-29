@@ -114,11 +114,21 @@ impl<'f> Deck<'f> {
             }
             _ => return (Applied::Nothing, Vec::new()),
         };
+        // Only tiles this model has (a view made for a bigger layout is cut to it).
+        let changed: Vec<Tile> = changed.into_iter().filter(|t| self.fits(t)).collect();
         let draws: Vec<Draw> = changed.iter().filter_map(|t| self.draw(t)).collect();
         for t in changed {
             self.tiles.insert(t.id.clone(), t);
         }
         (Applied::Draw(draws.len()), draws)
+    }
+
+    fn fits(&self, t: &Tile) -> bool {
+        match t.region.as_str() {
+            "keys" => t.col < self.spec.key_cols && t.row < self.spec.key_rows,
+            "dials" => t.col < self.spec.dials,
+            _ => false,
+        }
     }
 
     /// The icon of a tile: its first frame (frames sit side by side in the image).
