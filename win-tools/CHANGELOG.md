@@ -1,3 +1,9 @@
+# Changelog
+
+## 1.11.0
+
+- Dial counterparts for App Volume, Device Volume and Display Brightness (for hardware dials: turn left / right changes the value by the step, a press mutes where there is a mute).
+
 ## 1.10.2
 
 - System Stats drops its gauge icon while a reading is unavailable, so your own icon shows.

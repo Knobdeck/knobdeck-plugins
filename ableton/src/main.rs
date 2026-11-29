@@ -219,7 +219,7 @@ fn volume(id: &'static str, label: &str, fixed: Option<&'static str>) -> Action 
         })
 }
 
-/// Select a track (tracks, then returns) or a scene with a dial.
+/// Select a track (tracks, then returns) or a scene by stepping through them.
 fn select_dial(id: &'static str, label: &str, icon: &str, what: &'static str) -> Action {
     Action::slider(id, label, 1.0, 999.0)
         .icon(icon)
@@ -351,7 +351,7 @@ fn main() {
         .action(button("redo", "Redo", "redo-2", "redo", json!({})))
         // Tempo
         .action(button("tap-tempo", "Tap Tempo", "hand", "tap_tempo", json!({})))
-        .action(
+        .slider_and_dial(
             Action::slider("tempo", "Tempo", 20.0, 999.0)
                 .icon("gauge")
                 .unit("BPM")
@@ -366,15 +366,16 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         // Locators
         .action(button("previous-locator", "Previous Locator", "chevron-first", "cue", json!({"to": "previous"})))
         .action(button("next-locator", "Next Locator", "chevron-last", "cue", json!({"to": "next"})))
         .action(button("set-locator", "Add / Delete Locator", "map-pin-plus", "cue", json!({"to": "toggle"})))
         // Mixer
-        .action(volume("master-volume", "Master Volume", Some("master")))
-        .action(volume("track-volume", "Track Volume", None))
-        .action(
+        .slider_and_dial(volume("master-volume", "Master Volume", Some("master")), |d| d)
+        .slider_and_dial(volume("track-volume", "Track Volume", None), |d| d)
+        .slider_and_dial(
             Action::slider("track-pan", "Track Pan", -50.0, 50.0)
                 .icon("move-horizontal")
                 .step(1.0)
@@ -388,7 +389,8 @@ fn main() {
                     push_all(ctx.runtime());
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(track_flag("mute", "Mute", ("volume-2", "volume-x")))
         .action(track_flag("solo", "Solo", ("headphones", "headphones")))
         .action(track_flag("arm", "Record Arm", ("circle", "circle-dot")))
@@ -405,8 +407,8 @@ fn main() {
                 }),
         )
         .action(button("stop-all-clips", "Stop All Clips", "square-stack", "stop_all_clips", json!({})))
-        .action(select_dial("select-track", "Select Track (dial)", "list-music", "track"))
-        .action(select_dial("select-scene", "Select Scene (dial)", "rows-3", "scene"))
+        .slider_and_dial(select_dial("select-track", "Select Track", "list-music", "track"), |d| d)
+        .slider_and_dial(select_dial("select-scene", "Select Scene", "rows-3", "scene"), |d| d)
         .action(
             Action::wheel("tracks-wheel", "Tracks")
                 .icon("list-music")
@@ -449,7 +451,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("device-parameter", "Device Parameter", 0.0, 100.0)
                 .icon("sliders-horizontal")
                 .unit("%")
@@ -468,8 +470,9 @@ fn main() {
                     push_all(ctx.runtime());
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("selected-parameter", "Selected Parameter", 0.0, 100.0)
                 .icon("sliders-horizontal")
                 .unit("%")
@@ -483,7 +486,8 @@ fn main() {
                     push_all(ctx.runtime());
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("previous-bank", "Previous Parameter Bank").icon("chevron-left").on_press(|ctx| move_bank(ctx.runtime(), -1)))
         .action(Action::button("next-bank", "Next Parameter Bank").icon("chevron-right").on_press(|ctx| move_bank(ctx.runtime(), 1)))
         // Live links through KnobDeck's companion hub; this keeps track of it.

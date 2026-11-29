@@ -139,7 +139,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("brightness", "Brightness", 1.0, 100.0)
                 .icon("sun")
                 .unit("%")
@@ -156,14 +156,15 @@ fn main() {
                     ctx.fan_out_by(&["light"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("set-brightness", "Set Brightness").icon("sun").inputs(vec![light_input(), input::text("value", "Brightness (%)").placeholder("50").default_value("50")]).on_press(|ctx| {
             let Some(v) = ctx.input_f64("value").filter(|v| (1.0..=100.0).contains(v)) else {
                 return ctx.fail("Brightness must be 1–100");
             };
             change(&ctx.inputs, |c| c.brightness = lan::pct_to_u16(v))
         }))
-        .action(
+        .slider_and_dial(
             Action::slider("temperature", "Color Temperature", K_MIN, K_MAX)
                 .icon("thermometer")
                 .unit("K")
@@ -187,7 +188,8 @@ fn main() {
                     ctx.fan_out_by(&["light"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(Action::button("set-temperature", "Set White").icon("thermometer").inputs(vec![light_input(), input::text("value", "Temperature (K, 1500–9000)").placeholder("4000").default_value("4000")]).on_press(|ctx| {
             let Some(k) = ctx.input_f64("value").filter(|k| (K_MIN..=K_MAX).contains(k)) else {
                 return ctx.fail("Temperature must be 1500–9000 K");
@@ -197,7 +199,7 @@ fn main() {
                 c.kelvin = k.round() as u16;
             })
         }))
-        .action(
+        .slider_and_dial(
             Action::slider("hue", "Hue", 0.0, 359.0)
                 .icon("palette")
                 .unit("°")
@@ -222,8 +224,9 @@ fn main() {
                     ctx.fan_out_by(&["light"], target);
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("saturation", "Saturation", 0.0, 100.0)
                 .icon("droplet")
                 .unit("%")
@@ -240,7 +243,8 @@ fn main() {
                     ctx.fan_out_by(&["light"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::button("set-color", "Set Color")
                 .icon("paintbrush")

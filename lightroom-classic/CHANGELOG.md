@@ -1,3 +1,9 @@
+# Changelog
+
+## 1.2.0
+
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step). Rating (dial) is now Rating Stars (id `rating-stars`); place it again on tiles that used the old one. A dial turn on a Develop slider resets it on a press, as the slider does.
+
 ## 1.1.0
 
 - Tells KnobDeck whether the KnobDeck plug-in for Lightroom is linked, so the plugin page and placed actions can say when it isn't.

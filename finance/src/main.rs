@@ -257,8 +257,8 @@ fn main() {
                     open(&item.quote(&currency(&ctx.inputs), week(&ctx.inputs))?)
                 }),
         )
-        .action(
-            Action::slider("watchlist-dial", "Watchlist Dial", 0.0, (MAX_ITEMS - 1) as f64)
+        .slider_and_dial(
+            Action::slider("watchlist-position", "Watchlist Position", 0.0, (MAX_ITEMS - 1) as f64)
                 .icon("list")
                 .step(1.0)
                 .inputs(watch_inputs())
@@ -298,7 +298,8 @@ fn main() {
                     let Some(item) = items.get(i).or(items.first()) else { return ctx.fail("Add coins or symbols to the watchlist") };
                     open(&item.quote(&currency(&ctx.inputs), week(&ctx.inputs))?)
                 }),
-        )
+                |d| d,
+            )
         .run()
 }
 
@@ -342,7 +343,7 @@ mod tests {
         };
         let v = tile(&q);
         assert_eq!(v.label.as_deref(), Some("BTC ▼1.69%\n$63,491\n▁█▅"));
-        assert_eq!(v.icon.as_deref(), Some("trending-down"));
+        assert_eq!(v.icon.clone().flatten().as_deref(), Some("trending-down"));
         assert_eq!(slice_label(&q), "BTC $63,491 ▼1.69%");
     }
 }

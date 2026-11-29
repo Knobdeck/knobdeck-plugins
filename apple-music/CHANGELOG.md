@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step).
+
 ## 1.0.2
 
 - The Now Playing tile shows the artwork when there is one and otherwise your own icon, not a built-in music or pause icon.

@@ -285,7 +285,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("level", "Level", 0.0, 100.0)
                 .icon("sliders-horizontal")
                 .unit("%")
@@ -309,7 +309,8 @@ fn main() {
                     ctx.fan_out_by(&["entity"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::button("call-service", "Call Service")
                 .icon("zap")

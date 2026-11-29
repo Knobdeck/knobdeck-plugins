@@ -218,11 +218,11 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("move-model", "Move / Resize Model", -100.0, 100.0)
                 .icon("move")
                 .inputs(vec![
-                    input::select("axis", "What the dial changes", &[("size", "Size"), ("x", "Left / right"), ("y", "Down / up"), ("rotation", "Rotation (±180°)")]).default_value("size"),
+                    input::select("axis", "What it changes", &[("size", "Size"), ("x", "Left / right"), ("y", "Down / up"), ("rotation", "Rotation (±180°)")]).default_value("size"),
                     input::text("step", "Step").placeholder("2").default_value("2"),
                 ])
                 .live(POLL, |ic| {
@@ -240,9 +240,10 @@ fn main() {
                     ctx.fan_out_by(&["axis"], target.round());
                     Ok(())
                 }),
-        )
-        .action(
-            Action::slider("parameter", "Parameter Dial", 0.0, 100.0)
+                |d| d,
+            )
+        .slider_and_dial(
+            Action::slider("parameter", "Parameter", 0.0, 100.0)
                 .icon("sliders-horizontal")
                 .unit("%")
                 .inputs(vec![
@@ -271,7 +272,8 @@ fn main() {
                     ctx.fan_out_by(&["parameter"], pct.round());
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::button("current-model", "Current Model")
                 .icon("user-round")

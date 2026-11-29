@@ -197,7 +197,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("rate", "Speech Rate", RATE_MIN, RATE_MAX)
                 .icon("gauge")
                 .unit("%")
@@ -210,8 +210,9 @@ fn main() {
                     ctx.fan_out(next);
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("volume", "Speech Volume", 0.0, 100.0)
                 .icon("volume-2")
                 .unit("%")
@@ -224,7 +225,8 @@ fn main() {
                     ctx.fan_out(next);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .run()
 }
 

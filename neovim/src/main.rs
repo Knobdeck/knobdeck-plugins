@@ -224,7 +224,7 @@ fn main() {
                     c.command("wall")
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("buffers", "Switch Buffer", 0.0, 100.0)
                 .icon("files")
                 .inputs(vec![server_input()])
@@ -257,7 +257,8 @@ fn main() {
                     ctx.set_visual(Visual::new().state(share(&b)).label(format!("{} ({}/{})", b.name, b.at, b.ids.len())));
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::toggle("toggle-option", "Toggle Option")
                 .icon("toggle-left")

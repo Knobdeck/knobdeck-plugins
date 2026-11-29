@@ -771,7 +771,7 @@ mod app {
                     }),
             )
             // The default microphone's input level (System Settings ▸ Sound ▸ Input).
-            .action(
+            .slider_and_dial(
                 Action::slider("mic-level", "Microphone Level", 0.0, 100.0)
                     .icon("mic")
                     .unit("%")
@@ -789,6 +789,11 @@ mod app {
                         ctx.fan_out(audio::set_mic_level(target)?);
                         Ok(())
                     }),
+                |d| d.on_press(|ctx| {
+                    let muted = audio::toggle_mic_mute()?;
+                    ctx.runtime().notify("toggle-mic-mute", if muted { "muted" } else { "unmuted" });
+                    Ok(())
+                }),
             )
             .action(device_wheel("output-device-wheel", "Output Device", "speaker", false))
             .action(device_wheel("input-device-wheel", "Input Device", "mic", true))
@@ -859,7 +864,7 @@ mod app {
                         Ok(())
                     }),
             )
-            .action(
+            .slider_and_dial(
                 Action::slider("device-volume", "Device Volume", 0.0, 100.0)
                     .icon("volume-2")
                     .unit("%")
@@ -877,6 +882,11 @@ mod app {
                         ctx.fan_out_by(&["flow", "device"], result);
                         Ok(())
                     }),
+                |d| d.on_press(|ctx| {
+                    let muted = audio::toggle_device_mute(is_input(&ctx.inputs), &ctx.input_str("device"))?;
+                    ctx.runtime().notify_matching("device-mute", &json!({"flow": ctx.inputs["flow"].clone(), "device": ctx.inputs["device"].clone()}), mute_state(muted));
+                    Ok(())
+                }),
             );
 
         // ── Display brightness (per monitor) ──
@@ -887,7 +897,7 @@ mod app {
                 opts.extend(list.into_iter().map(|m| json!({"value": m.id, "label": if m.internal { format!("{} (built-in)", m.name) } else { m.name }})));
                 Ok(Value::Array(opts))
             })
-            .action(
+            .slider_and_dial(
                 Action::slider("brightness", "Display Brightness", 0.0, 100.0)
                     .icon("sun")
                     .unit("%")
@@ -906,6 +916,7 @@ mod app {
                         ctx.fan_out_by(&["display"], target);
                         Ok(())
                     }),
+                |d| d,
             )
             .action(
                 Action::button("set-brightness", "Set Display Brightness")

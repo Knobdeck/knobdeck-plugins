@@ -406,8 +406,8 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
-            Action::slider("cc-dial", "CC Dial", 0.0, 127.0)
+        .slider_and_dial(
+            Action::slider("cc-value", "CC Value", 0.0, 127.0)
                 .icon("circle-gauge")
                 .step(1.0)
                 .inputs(vec![port_input(), channel_input(), number_input("controller", "Controller (CC number)", "1"), number_input("step", "Step", "1"), feedback_input()])
@@ -434,7 +434,8 @@ fn main() {
                     ctx.fan_out_by(&["port", "channel", "controller"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::button("program", "Program Change")
                 .icon("list-music")

@@ -265,7 +265,7 @@ fn main() {
         .action(led_toggle("solo", "Solo Track", mcu::SOLO, true, ("Solo", "headphones"), ("Solo On", "headphones")))
         .action(led_toggle("rec-arm", "Record Arm Track", mcu::REC, true, ("Arm", "circle"), ("Armed", "circle-dot")))
         .action(led_toggle("select", "Select Track", mcu::SELECT, true, ("Select", "square-dashed"), ("Selected", "square-check")))
-        .action(
+        .slider_and_dial(
             Action::slider("fader", "Fader", 0.0, 100.0)
                 .icon("sliders-vertical")
                 .unit("%")
@@ -292,8 +292,9 @@ fn main() {
                     ctx.fan_out_by(&["strip"], mcu::fader_to_pct(mcu::pct_to_fader(target)));
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("vpot", "V-Pot", 0.0, 11.0)
                 .icon("circle-gauge")
                 .step(1.0)
@@ -315,8 +316,9 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("jog", "Jog Wheel", 0.0, 100.0)
                 .icon("disc-3")
                 .step(1.0)
@@ -336,15 +338,16 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::button("bank", "Bank / Track")
                 .icon("arrow-right-left")
                 .inputs(vec![input::select("move", "Move", bank_options()).default_value("bank-right")])
                 .on_press(|ctx| tap(bank_note(&ctx.input_str("move")))),
         )
-        .action(
-            Action::slider("bank-dial", "Bank / Track (dial)", 0.0, 100.0)
+        .slider_and_dial(
+            Action::slider("bank-scroll", "Bank / Track Scroll", 0.0, 100.0)
                 .icon("arrow-right-left")
                 .step(1.0)
                 .inputs(vec![input::select("by", "Turn moves by", &[("channel", "One track"), ("bank", "A bank of 8")]).default_value("channel")])
@@ -366,7 +369,8 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::hold("button", "Mackie Button")
                 .icon("square")
