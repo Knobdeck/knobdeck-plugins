@@ -19,13 +19,10 @@ pub struct Spec {
     pub key_px: u32,
     /// One strip section's image.
     pub section_px: (u32, u32),
-    /// The whole screen the keys and the strip are on (one panel): the keys sit in its upper part
-    /// (an equal cell each), the strip along its bottom.
-    pub screen_px: (u32, u32),
 }
 
 /// Every model supported. Add a row to support another.
-pub const MODELS: &[Spec] = &[Spec { model: "Stream Deck +", key_cols: 4, key_rows: 2, dials: 4, key_px: 120, section_px: (200, 100), screen_px: (800, 480) }];
+pub const MODELS: &[Spec] = &[Spec { model: "Stream Deck +", key_cols: 4, key_rows: 2, dials: 4, key_px: 120, section_px: (200, 100) }];
 
 impl Spec {
     pub fn keys(&self) -> usize {
@@ -55,7 +52,7 @@ impl Spec {
             regions.push(Region { id: "dials".into(), kind: RegionKind::Dials, cols: 0, rows: 0, count: self.dials as u8, display: Some("strip".into()), kinds: vec!["dial_slot".into()] });
         }
         let label = if self.dials > 0 { format!("{} keys, {} dials", self.keys(), self.dials) } else { format!("{} keys", self.keys()) };
-        LayoutDecl { id: self.layout_id(), label, regions, canvas: Some(crate::canvas::html(self)) }
+        LayoutDecl { id: self.layout_id(), label, regions }
     }
 }
 
@@ -83,7 +80,7 @@ mod tests {
         let l = plus.layout();
         assert_eq!(l.regions.iter().map(|r| r.slots()).collect::<Vec<_>>(), vec![8, 4]);
         assert!(!l.regions.iter().flat_map(|r| &r.kinds).any(|k| k == "slider"));
-        let plain = Spec { model: "x", key_cols: 5, key_rows: 3, dials: 0, key_px: 72, section_px: (0, 0), screen_px: (0, 0) };
+        let plain = Spec { model: "x", key_cols: 5, key_rows: 3, dials: 0, key_px: 72, section_px: (0, 0) };
         assert_eq!(plain.layout_id(), "keys5x3");
         assert_eq!(plain.layout().regions.len(), 1);
         assert_eq!(plain.grid_rows(), 3);

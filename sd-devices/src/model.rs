@@ -359,7 +359,7 @@ mod tests {
         let (_, b) = without.apply("deck-view", &v);
         assert_ne!(a, b, "the title is drawn");
         // A model with 3 × 2 keys and no dials: key 3 is the second row's first, there are no dials.
-        let small = Spec { model: "small", key_cols: 3, key_rows: 2, dials: 0, key_px: 72, section_px: (0, 0), screen_px: (0, 0) };
+        let small = Spec { model: "small", key_cols: 3, key_rows: 2, dials: 0, key_px: 72, section_px: (0, 0) };
         let mut d = Deck::new(small, Look::dark(), None);
         let (_, draws) = d.apply("deck-view", &view(1, vec![tile("k", "keys", 0, 1, "button"), tile("x", "keys", 3, 0, "button"), tile("s", "dials", 0, 0, "dial_slot")]));
         assert_eq!(draws.len(), 1);
