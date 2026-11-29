@@ -29,6 +29,8 @@ pub struct Manager {
 }
 
 const POLL: Duration = Duration::from_millis(20);
+/// How often a device the host has not opened yet is asked for again.
+const REOPEN: Duration = Duration::from_secs(2);
 
 impl Manager {
     pub fn is_known(&self, id: &str) -> bool {
@@ -64,9 +66,17 @@ impl Manager {
                     return;
                 }
             }
+            let mut next_try = std::time::Instant::now() + REOPEN;
             loop {
                 let mut l = live.lock().unwrap();
                 let Live { session, dev } = &mut *l;
+                // The host has not given this device its deck yet (switched off, or not ready): ask again.
+                if !session.is_open() && std::time::Instant::now() >= next_try {
+                    next_try = std::time::Instant::now() + REOPEN;
+                    if session.open(host.as_ref(), dev.as_mut()).is_err() {
+                        break;
+                    }
+                }
                 match dev.next_input(POLL) {
                     Err(_) => break,
                     Ok(None) => {}

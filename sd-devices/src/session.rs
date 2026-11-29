@@ -49,22 +49,40 @@ pub struct Session<'f> {
     deck: Deck<'f>,
     /// The grid the device shows: its keys, and the row of dials.
     open: (u64, u64),
+    /// The host has given this device its deck. Until it has (the device is switched off in
+    /// KnobDeck, or KnobDeck was not ready) the device is asked again.
+    opened: bool,
+    last_refusal: Option<String>,
 }
 
 impl<'f> Session<'f> {
     pub fn new(id: &str, spec: Spec, font: Option<FontRef<'f>>) -> Self {
-        Session { id: id.to_owned(), deck: Deck::new(spec, Look::dark(), font), open: (spec.key_cols as u64, spec.grid_rows() as u64) }
+        Session { id: id.to_owned(), deck: Deck::new(spec, Look::dark(), font), open: (spec.key_cols as u64, spec.grid_rows() as u64), opened: false, last_refusal: None }
     }
 
     /// Ask for the deck. The host answers with the view and then keeps the device up to date.
     pub fn open(&mut self, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
         match host.command(&self.id, "deck_view_open", json!({ "cols": self.open.0, "rows": self.open.1 })) {
-            Ok(v) => self.apply_answer(&v, host, dev),
+            Ok(v) => {
+                self.opened = true;
+                self.last_refusal = None;
+                self.apply_answer(&v, host, dev)
+            }
             Err(e) => {
-                knobdeck_sdk::log(format!("deck_view_open: {e}"));
+                self.opened = false;
+                // Said once per reason, then retried quietly.
+                if self.last_refusal.as_deref() != Some(e.as_str()) {
+                    knobdeck_sdk::log(format!("deck_view_open: {e} (asking again until KnobDeck gives this device its deck)"));
+                    self.last_refusal = Some(e);
+                }
                 Ok(())
             }
         }
+    }
+
+    /// Whether the host has given this device its deck.
+    pub fn is_open(&self) -> bool {
+        self.opened
     }
 
     /// An event from the host (`assets`, `deck-view`, `deck-tiles`, ...).
@@ -198,6 +216,17 @@ mod tests {
         let asked = host.asked.borrow();
         assert_eq!(asked[2].1, json!({ "intent": "dial_turn", "tile": "s0", "ticks": 2 }));
         assert_eq!(asked[3].1, json!({ "intent": "press", "tile": "s0" }));
+    }
+
+    #[test]
+    fn a_device_the_host_refused_is_asked_again_and_then_gets_its_deck() {
+        let host = Script::new(vec![Err("this device is switched off".into()), Ok(view(1, vec![tile("k0", "keys", 0, 0, "button")]))]);
+        let mut dev = Fake::new("S1");
+        let mut s = Session::new("p:S1", crate::spec::MODELS[0], None);
+        s.open(&host, &mut dev).unwrap();
+        assert!(!s.is_open() && dev.keys[0].is_none());
+        s.open(&host, &mut dev).unwrap();
+        assert!(s.is_open() && dev.keys[0].is_some());
     }
 
     #[test]
