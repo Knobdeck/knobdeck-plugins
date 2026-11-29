@@ -220,9 +220,9 @@ label{display:flex;gap:5px;align-items:center;cursor:pointer}
 button{background:#2a2d33;color:#cfd3da;border:1px solid #3a3e46;border-radius:6px;padding:3px 9px;cursor:pointer}
 #wrap{position:relative}
 #stage{position:absolute;left:0;top:0;transform-origin:0 0}
-#screens{position:absolute;inset:0;background:#000}
+#screens{position:absolute;inset:0}
 #screens img,#screens div{position:absolute;display:block}
-#screens .off{background:#0a0a0a}
+#screens .off{background:#050506}
 #mock{position:absolute;inset:0;pointer-events:none}
 #hit div{position:absolute}
 .key{cursor:pointer}.key:active{outline:3px solid #6aa0ff}
