@@ -4,6 +4,7 @@
 mod canvas;
 mod device;
 mod manager;
+mod mockup;
 mod model;
 mod session;
 mod sim;

@@ -2,6 +2,9 @@
 //! one fake device whose keys and strip are shown on a local web page (127.0.0.1), where you can
 //! press keys, turn and press dials, tap the strip and unplug / plug it back in. It goes through
 //! the same `Device` trait as the real USB module, so the whole plugin runs unchanged.
+//! The page has two layers at the device's own pixel size: what the USB side sent (the exact
+//! JPEGs, nothing rebuilt from the host's data) and a mock-up body over it (`mockup.rs`); each
+//! can be switched off.
 //! Test tool only: nothing here runs unless the variable is set.
 
 use std::io::{Read, Write};
@@ -151,9 +154,13 @@ fn serve(mut stream: TcpStream, st: &Shared) -> std::io::Result<()> {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     let (code, ctype, body): (&str, &str, Vec<u8>) = match (method, parts.as_slice()) {
         ("GET", [""]) => ("200 OK", "text/html; charset=utf-8", PAGE.as_bytes().to_vec()),
-        ("GET", ["canvas"]) => {
+        ("GET", ["layout"]) => {
             let spec = st.lock().unwrap().spec;
-            ("200 OK", "text/html; charset=utf-8", crate::canvas::html(&spec).into_bytes())
+            ("200 OK", "application/json", crate::mockup::layout(&spec).to_string().into_bytes())
+        }
+        ("GET", ["mockup.svg"]) => {
+            let spec = st.lock().unwrap().spec;
+            ("200 OK", "image/svg+xml", crate::mockup::svg(&spec).into_bytes())
         }
         ("GET", ["state"]) => {
             let s = st.lock().unwrap();
@@ -207,49 +214,60 @@ fn serve(mut stream: TcpStream, st: &Shared) -> std::io::Result<()> {
 
 const PAGE: &str = r##"<!doctype html><meta charset="utf-8"><title>sd-devices simulator</title>
 <style>
-body{background:#16181c;color:#cfd3da;font:14px system-ui;margin:0;display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px;user-select:none}
-#bar{display:flex;gap:14px;align-items:center}
-#mock{--u:1.2px}
-[data-region=keys]{background-size:cover;background-position:center;cursor:pointer}
-[data-region=keys]:active{outline:2px solid #6aa0ff}
-[data-region=dials]{background-size:100% 100%;background-position:center;cursor:pointer}
-[data-knob]{cursor:pointer;touch-action:none}
-[data-knob]:active{outline:2px solid #6aa0ff}
-#dialbtns{display:flex;gap:14px}
-.d{display:flex;gap:4px;align-items:center}
+body{background:#16181c;color:#cfd3da;font:14px system-ui;margin:0;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;user-select:none}
+#bar{display:flex;gap:16px;align-items:center;flex-wrap:wrap;justify-content:center}
+label{display:flex;gap:5px;align-items:center;cursor:pointer}
 button{background:#2a2d33;color:#cfd3da;border:1px solid #3a3e46;border-radius:6px;padding:3px 9px;cursor:pointer}
+#wrap{position:relative}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0}
+#screens{position:absolute;inset:0;background:#000}
+#screens img,#screens div{position:absolute;display:block}
+#screens .off{background:#0a0a0a}
+#mock{position:absolute;inset:0;pointer-events:none}
+#hit div{position:absolute}
+.key{cursor:pointer}.key:active{outline:3px solid #6aa0ff}
+.sec{cursor:pointer}
+.knob{border-radius:50%;cursor:pointer;touch-action:none}.knob:active{outline:3px solid #6aa0ff}
+#dialbtns{display:flex;gap:14px}.d{display:flex;gap:4px;align-items:center}
 </style>
-<div id="bar"><b id="model"></b><span id="status"></span><button id="plug"></button><span id="bright"></span></div>
-<div id="mock"></div>
+<div id="bar"><b id="model"></b><span id="status"></span><button id="plug"></button><span id="bright"></span>
+<label><input type="checkbox" id="lscreens" checked> Screens (what the USB side sends)</label>
+<label><input type="checkbox" id="lmock" checked> Device mock-up</label></div>
+<div id="wrap"><div id="stage"><div id="screens"></div><img id="mock" src="/mockup.svg" alt=""><div id="hit"></div></div></div>
 <div id="dialbtns"></div>
-<p style="max-width:560px;opacity:.7;text-align:center">The same drawing the editor shows. Keys: press and hold. Strip section: click (= that dial's press). Knob: click to press, scroll to turn, or use the arrows.</p>
+<p style="max-width:600px;opacity:.7;text-align:center">Layer 1 is the exact JPEGs the plugin writes to the device, at the device's pixel size and positions. Layer 2 is a mock-up body over it. Keys: press and hold. Strip: click a section (= that dial's press). Knobs: click to press, scroll to turn.</p>
 <script>
-const $=id=>document.getElementById(id);let cfg=null,last=-1;
+const $=id=>document.getElementById(id);let L=null,last=-1;
 const post=u=>fetch(u,{method:'POST'});
+function place(el,r){el.style.left=r.x+'px';el.style.top=r.y+'px';el.style.width=r.w+'px';el.style.height=r.h+'px'}
+function fit(){if(!L)return;const k=Math.max(.2,Math.min((innerWidth-32)/L.w,(innerHeight-190)/L.h));
+  $('stage').style.transform=`scale(${k})`;$('wrap').style.width=L.w*k+'px';$('wrap').style.height=L.h*k+'px'}
 async function build(s){
-  cfg=s;$('model').textContent=s.model;
-  const m=$('mock');m.innerHTML=await (await fetch('/canvas')).text();
-  const root=m.firstElementChild,w=+root.dataset.w,h=+root.dataset.h;
-  const fit=()=>m.style.setProperty('--u',Math.max(.3,Math.min((innerWidth-40)/w,(innerHeight-170)/h))+'px');fit();addEventListener('resize',fit);
-  m.querySelectorAll('[data-region=keys]').forEach(el=>{const i=+el.dataset.index;
-    el.onmousedown=()=>{el.dataset.down=1;post('/in/keydown/'+i)};
-    el.onmouseup=el.onmouseleave=()=>{if(el.dataset.down){delete el.dataset.down;post('/in/keyup/'+i)}}});
-  m.querySelectorAll('[data-region=dials]').forEach(el=>{const i=+el.dataset.index;el.onclick=()=>post('/in/tap/'+i)});
+  $('model').textContent=s.model;L=await (await fetch('/layout')).json();
+  const st=$('stage');st.style.width=L.w+'px';st.style.height=L.h+'px';
+  const scr=$('screens'),hit=$('hit');scr.innerHTML='';hit.innerHTML='';
+  L.keys.forEach((r,i)=>{const im=document.createElement('img');im.id='k'+i;im.className='off';place(im,r);scr.appendChild(im);
+    const h=document.createElement('div');h.className='key';place(h,r);
+    h.onmousedown=()=>{h.dataset.d=1;post('/in/keydown/'+i)};h.onmouseup=h.onmouseleave=()=>{if(h.dataset.d){delete h.dataset.d;post('/in/keyup/'+i)}};hit.appendChild(h)});
+  L.sections.forEach((r,i)=>{const im=document.createElement('img');im.id='s'+i;im.className='off';place(im,r);scr.appendChild(im);
+    const h=document.createElement('div');h.className='sec';place(h,r);h.onclick=()=>post('/in/tap/'+i);hit.appendChild(h)});
   const row=$('dialbtns');row.innerHTML='';
-  m.querySelectorAll('[data-knob]').forEach(el=>{const i=+el.dataset.knob;
-    el.onclick=()=>post('/in/press/'+i);
-    el.onwheel=ev=>{ev.preventDefault();post(`/in/turn/${i}/${ev.deltaY<0?1:-1}`)};
-    const d=document.createElement('div');d.className='d';d.innerHTML=`<button>◀</button><span>dial ${i+1}</span><button>▶</button>`;
-    const [l,r]=d.querySelectorAll('button');l.onclick=()=>post(`/in/turn/${i}/-1`);r.onclick=()=>post(`/in/turn/${i}/1`);row.appendChild(d)});
-}
+  L.dials.forEach((d,i)=>{const h=document.createElement('div');h.className='knob';place(h,{x:d.x-d.r,y:d.y-d.r,w:d.r*2,h:d.r*2});
+    h.onclick=()=>post('/in/press/'+i);h.onwheel=ev=>{ev.preventDefault();post(`/in/turn/${i}/${ev.deltaY<0?1:-1}`)};hit.appendChild(h);
+    const b=document.createElement('div');b.className='d';b.innerHTML=`<button>◀</button><span>dial ${i+1}</span><button>▶</button>`;
+    const [l,r]=b.querySelectorAll('button');l.onclick=()=>post(`/in/turn/${i}/-1`);r.onclick=()=>post(`/in/turn/${i}/1`);row.appendChild(b)});
+  fit();addEventListener('resize',fit)}
+$('lscreens').onchange=e=>$('screens').style.visibility=e.target.checked?'visible':'hidden';
+$('lmock').onchange=e=>$('mock').style.visibility=e.target.checked?'visible':'hidden';
 async function tick(){
   try{const s=await (await fetch('/state')).json();
-    if(!cfg)await build(s);
+    if(!L)await build(s);
     $('status').textContent=s.plugged?'plugged in':'unplugged';$('plug').textContent=s.plugged?'Unplug':'Plug in';
     $('plug').onclick=()=>post('/plug/'+(s.plugged?0:1));$('bright').textContent='brightness '+s.brightness+'%';
+    $('screens').style.opacity=s.brightness/100;
     if(s.v!==last){last=s.v;
-      s.keys.forEach((on,i)=>{const el=document.querySelector(`[data-region=keys][data-index="${i}"]`);if(el)el.style.backgroundImage=on?`url(/key/${i}?v=${s.v})`:'none'});
-      s.sections.forEach((on,i)=>{const el=document.querySelector(`[data-region=dials][data-index="${i}"]`);if(el)el.style.backgroundImage=on?`url(/section/${i}?v=${s.v})`:'none'})}
+      s.keys.forEach((on,i)=>{const el=$('k'+i);if(!el)return;if(on){el.className='';el.src=`/key/${i}?v=${s.v}`}else{el.className='off';el.removeAttribute('src')}});
+      s.sections.forEach((on,i)=>{const el=$('s'+i);if(!el)return;if(on){el.className='';el.src=`/section/${i}?v=${s.v}`}else{el.className='off';el.removeAttribute('src')}})}
   }catch(e){$('status').textContent='plugin not reachable'}
   setTimeout(tick,250)}
 tick();
@@ -281,7 +299,7 @@ mod tests {
         dev.set_key(1, &[0xff, 0xd8, 1, 2]).unwrap();
         let state = String::from_utf8_lossy(&http(port, "GET /state")).into_owned();
         assert!(state.contains("\"model\":\"Stream Deck +\"") && state.contains("[false,true,"));
-        assert!(String::from_utf8_lossy(&http(port, "GET /canvas")).contains("data-knob=\"3\""));
+        assert!(String::from_utf8_lossy(&http(port, "GET /layout")).contains("\"sections\"") && String::from_utf8_lossy(&http(port, "GET /mockup.svg")).contains("<svg"));
         assert!(http(port, "GET /key/1").ends_with(&[0xff, 0xd8, 1, 2]));
         assert!(String::from_utf8_lossy(&http(port, "GET /key/0")).starts_with("HTTP/1.1 404"));
         http(port, "POST /in/turn/2/-1");

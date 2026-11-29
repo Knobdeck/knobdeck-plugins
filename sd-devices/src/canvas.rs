@@ -55,10 +55,10 @@ background:linear-gradient(160deg,#2b2d33 0%,#17181c 55%,#101114 100%);box-shado
                 "<div data-region=\"dials\" data-index=\"{i}\" style=\"position:absolute;left:{};top:{};width:{};height:{};border-radius:{};background:#050506;box-shadow:inset 0 0 0 {} #25272d\"></div>",
                 u(x + 3.0), u(strip_y), u(sec_w - 6.0), u(STRIP_H), u(8.0), u(1.5)
             ));
-            // The knob under its section: no screen. (`data-knob` is for the simulator; the editor ignores it.)
+            // The knob under its section: no screen.
             let dx = x + (sec_w - DIAL) / 2.0;
             s.push_str(&format!(
-                "<div data-knob=\"{i}\" style=\"position:absolute;left:{};top:{};width:{};height:{};border-radius:50%;\
+                "<div style=\"position:absolute;left:{};top:{};width:{};height:{};border-radius:50%;\
 background:radial-gradient(circle at 35% 30%,#4a4d55,#1d1e22 70%);box-shadow:0 {} {} rgba(0,0,0,.6),inset 0 0 0 {} #2f3137\"></div>",
                 u(dx), u(dials_y), u(DIAL), u(DIAL), u(4.0), u(8.0), u(2.0)
             ));
