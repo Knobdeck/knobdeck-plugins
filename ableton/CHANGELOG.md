@@ -1,3 +1,9 @@
+# Changelog
+
+## 1.2.0
+
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step). Select Track (dial) and Select Scene (dial) lost the word "(dial)".
+
 ## 1.1.0
 
 - Declares the KnobDeck Remote Script, so KnobDeck shows where to get it and whether it is connected.

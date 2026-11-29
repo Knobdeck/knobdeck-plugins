@@ -407,7 +407,7 @@ fn main() {
                 }),
         )
         .slider_and_dial(
-            Action::slider("cc", "CC Value", 0.0, 127.0)
+            Action::slider("cc-value", "CC Value", 0.0, 127.0)
                 .icon("circle-gauge")
                 .step(1.0)
                 .inputs(vec![port_input(), channel_input(), number_input("controller", "Controller (CC number)", "1"), number_input("step", "Step", "1"), feedback_input()])

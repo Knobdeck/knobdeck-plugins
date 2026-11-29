@@ -258,7 +258,7 @@ fn main() {
                 }),
         )
         .slider_and_dial(
-            Action::slider("watchlist", "Watchlist", 0.0, (MAX_ITEMS - 1) as f64)
+            Action::slider("watchlist-position", "Watchlist Position", 0.0, (MAX_ITEMS - 1) as f64)
                 .icon("list")
                 .step(1.0)
                 .inputs(watch_inputs())

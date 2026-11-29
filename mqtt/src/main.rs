@@ -247,7 +247,7 @@ fn main() {
                 .live(POLL, show_value),
         )
         .slider_and_dial(
-            Action::slider("value", "Value", 0.0, 100.0)
+            Action::slider("send-value", "Send Value", 0.0, 100.0)
                 .icon("sliders-horizontal")
                 .unit("%")
                 .inputs(vec![

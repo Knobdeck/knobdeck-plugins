@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step). CC Dial is now CC Value (id `cc`); place it again on tiles that used the old one.
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step). CC Dial is now CC Value (id `cc-value`); place it again on tiles that used the old one.
 
 ## 1.0.1
 

@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step). Watchlist Dial is now Watchlist (id `watchlist`); place it again on tiles that used the old one.
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step). Watchlist Dial is now Watchlist Position (id `watchlist-position`); place it again on tiles that used the old one.
 
 ## 1.0.1
 

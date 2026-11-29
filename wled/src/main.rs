@@ -276,7 +276,7 @@ fn main() {
                 }),
         )
         .slider_and_dial(
-            Action::slider("effect", "Effect", 0.0, 255.0)
+            Action::slider("effect-index", "Effect Index", 0.0, 255.0)
                 .icon("sparkles")
                 .step(1.0)
                 .inputs(vec![device_input(), segment_input()])

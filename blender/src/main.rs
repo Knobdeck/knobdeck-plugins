@@ -234,7 +234,7 @@ fn main() {
         .action(
             toggle("play-pause", "Play / Pause", "play", "playback", [("paused", "Play", "play"), ("playing", "Pause", "pause")]),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("frame", "Frame", 0.0, 10000.0)
                 .icon("film")
                 .step(1.0)
@@ -248,7 +248,8 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(button("jump-start", "Jump to Start", "skip-back", "jump", json!({"to": "start"})))
         .action(button("jump-end", "Jump to End", "skip-forward", "jump", json!({"to": "end"})))
         .action(button("previous-keyframe", "Previous Keyframe", "chevron-first", "jump", json!({"to": "previous_keyframe"})))
@@ -306,7 +307,7 @@ fn main() {
         .action(button("undo", "Undo", "undo-2", "undo", json!({})))
         .action(button("redo", "Redo", "redo-2", "redo", json!({})))
         // Dials
-        .action(
+        .slider_and_dial(
             Action::slider("brush-size", "Brush Size", 1.0, 1000.0)
                 .icon("brush")
                 .unit("px")
@@ -323,8 +324,9 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("brush-strength", "Brush Strength", 0.0, 100.0)
                 .icon("brush")
                 .unit("%")
@@ -344,8 +346,9 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
-        .action(
+                |d| d,
+            )
+        .slider_and_dial(
             Action::slider("transform", "Object Transform", -10000.0, 10000.0)
                 .icon("move-3d")
                 .step(0.01)
@@ -381,7 +384,8 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .query("workspaces", |_| Ok(Value::Array(workspaces()?)))
         // Blender links through KnobDeck's companion hub; this keeps track of them.
         .companions()

@@ -178,7 +178,7 @@ fn push(rt: &Runtime, u: &Update) {
             rt.notify("flag", flag_state(p));
             let r = p.as_ref().map(|p| p.rating).unwrap_or(0);
             rt.notify_visual("rating", Visual::new().label(if p.is_some() { stars(r) } else { "No photo".into() }));
-            rt.notify("rating-dial", r);
+            rt.notify("rating-stars", r);
             let label = p.as_ref().map(|p| p.label.clone()).unwrap_or_default();
             for inst in rt.instances_of("color-label") {
                 rt.set_state(&inst, on_off(p.is_some() && str_input(&rt.inputs_of(&inst), "label", "red") == label));
@@ -237,7 +237,7 @@ fn reset(ctx: &Ctx, param: &str) -> Result {
     Ok(())
 }
 
-fn basic_dial(id: &'static str, label: &str, param: &'static str, icon: &str, unit: &str) -> Action {
+fn basic_slider(id: &'static str, label: &str, param: &'static str, icon: &str, unit: &str) -> Action {
     let p = params::find(param).expect("basic params are in the table");
     let mut a = Action::slider(id, label, p.min, p.max).icon(icon).step(if param == "Exposure" { 0.05 } else { 1.0 });
     if !unit.is_empty() {
@@ -309,11 +309,11 @@ fn main() {
         ]);
 
     for (id, label, param, icon, unit) in BASIC {
-        plugin = plugin.action(basic_dial(id, label, param, icon, unit));
+        plugin = plugin.slider_and_dial(basic_slider(id, label, param, icon, unit), |d| d);
     }
 
     plugin
-        .action(develop_slider())
+        .slider_and_dial(develop_slider(), |d| d)
         // Status and modules
         .action(
             Action::button("status", "Lightroom Status")
@@ -377,8 +377,8 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
-            Action::slider("rating-dial", "Rating (dial)", 0.0, 5.0)
+        .slider_and_dial(
+            Action::slider("rating-stars", "Rating Stars", 0.0, 5.0)
                 .icon("star")
                 .step(1.0)
                 .initial_with(|_| link().photo().map(|p| p.rating.to_string()))
@@ -395,7 +395,8 @@ fn main() {
                     ctx.fan_out(r.first().cloned().unwrap_or_default());
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::toggle("color-label", "Color Label")
                 .icon("tag")

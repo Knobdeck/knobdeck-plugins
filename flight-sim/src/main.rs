@@ -467,11 +467,11 @@ fn main() {
         // Autopilot
         .action(single_toggle("ap-master", "Autopilot Master", &catalog::AP_MASTER, ("AP Off", "plane"), ("AP On", "plane")))
         .action(switch_toggle("ap-mode", "Autopilot Mode", "navigation", catalog::AP_MODES, catalog::AP_MODE_NAMES.to_vec(), "Mode", [("Off", "circle"), ("On", "circle-dot")]))
-        .action(bug_slider("heading-bug", "Heading Bug", "compass", &catalog::HEADING))
-        .action(bug_slider("altitude", "Autopilot Altitude", "mountain", &catalog::ALTITUDE))
-        .action(bug_slider("vertical-speed", "Vertical Speed", "move-vertical", &catalog::VERTICAL_SPEED))
-        .action(bug_slider("speed-bug", "Speed Bug", "gauge", &catalog::SPEED))
-        .action(
+        .slider_and_dial(bug_slider("heading-bug", "Heading Bug", "compass", &catalog::HEADING), |d| d)
+        .slider_and_dial(bug_slider("altitude", "Autopilot Altitude", "mountain", &catalog::ALTITUDE), |d| d)
+        .slider_and_dial(bug_slider("vertical-speed", "Vertical Speed", "move-vertical", &catalog::VERTICAL_SPEED), |d| d)
+        .slider_and_dial(bug_slider("speed-bug", "Speed Bug", "gauge", &catalog::SPEED), |d| d)
+        .slider_and_dial(
             Action::slider("course", "Course (OBS)", 0.0, 360.0)
                 .icon("locate-fixed")
                 .step(1.0)
@@ -481,12 +481,13 @@ fn main() {
                     Ok(shown(b.short, read(b.var, b.unit), |v| bug_visual(b, v)))
                 })
                 .on_adjust(|ctx| adjust_bug(ctx, pick(catalog::COURSES, &ctx.input_str("course")), &["course"])),
-        )
+                |d| d,
+            )
         // Radios
-        .action(freq_slider("com-mhz", "COM Standby MHz", catalog::COMS, Part::Mhz))
-        .action(freq_slider("com-khz", "COM Standby kHz", catalog::COMS, Part::Khz))
-        .action(freq_slider("nav-mhz", "NAV Standby MHz", catalog::NAVS, Part::Mhz))
-        .action(freq_slider("nav-khz", "NAV Standby kHz", catalog::NAVS, Part::Khz))
+        .slider_and_dial(freq_slider("com-mhz", "COM Standby MHz", catalog::COMS, Part::Mhz), |d| d)
+        .slider_and_dial(freq_slider("com-khz", "COM Standby kHz", catalog::COMS, Part::Khz), |d| d)
+        .slider_and_dial(freq_slider("nav-mhz", "NAV Standby MHz", catalog::NAVS, Part::Mhz), |d| d)
+        .slider_and_dial(freq_slider("nav-khz", "NAV Standby kHz", catalog::NAVS, Part::Khz), |d| d)
         .action(
             Action::button("radio-swap", "Swap Radio")
                 .icon("arrow-left-right")
@@ -524,7 +525,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("transponder-digit", "Transponder Digit", 0.0, 7.0)
                 .icon("binary")
                 .step(1.0)
@@ -550,7 +551,8 @@ fn main() {
                     ctx.runtime().notify_visual("transponder", Visual::new().label(format!("XPDR {now:04}")));
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         // Gear, flaps, spoilers, brakes
         .action(
             Action::toggle("gear", "Landing Gear")
@@ -580,7 +582,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("flaps", "Flaps", 0.0, 100.0)
                 .icon("chevrons-down")
                 .step(1.0)
@@ -612,7 +614,8 @@ fn main() {
                     flaps_after(ctx, index, n);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::button("flaps-step", "Flaps Up / Down")
                 .icon("chevrons-up-down")
@@ -637,7 +640,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("spoilers", "Spoilers", 0.0, 100.0)
                 .icon("fold-vertical")
                 .step(10.0)
@@ -651,14 +654,15 @@ fn main() {
                     ctx.fan_out_visual(Visual::new().state(now.round()).label(format!("Spoilers {}%", now.round())));
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(single_toggle("spoilers-arm", "Spoilers Arm", &catalog::SPOILERS_ARM, ("Spoilers Disarmed", "fold-vertical"), ("Spoilers Armed", "unfold-vertical")))
         .action(single_toggle("parking-brake", "Parking Brake", &catalog::PARKING_BRAKE, ("Brake Off", "circle-parking-off"), ("Brake Set", "circle-parking")))
         // Lights and electrical
         .action(switch_toggle("lights", "Lights", "lightbulb", catalog::LIGHTS, catalog::options(catalog::LIGHTS), "Light", [("Off", "lightbulb-off"), ("On", "lightbulb")]))
         .action(switch_toggle("electrical", "Electrical Master", "zap", catalog::ELECTRICAL, catalog::options(catalog::ELECTRICAL), "Switch", [("Off", "zap-off"), ("On", "zap")]))
         // Trim and altimeter
-        .action(
+        .slider_and_dial(
             Action::slider("trim", "Trim", -100.0, 100.0)
                 .icon("sliders-horizontal")
                 .step(0.5)
@@ -677,9 +681,10 @@ fn main() {
                     ctx.fan_out_visual_by(&["axis"], trim_visual(t.label, settle(t.var, PERCENT, cur)));
                     Ok(())
                 }),
-        )
-        .action(baro_slider("altimeter-inhg", "Altimeter (inHg)", "inhg"))
-        .action(baro_slider("altimeter-hpa", "Altimeter (hPa)", "hpa"))
+                |d| d,
+            )
+        .slider_and_dial(baro_slider("altimeter-inhg", "Altimeter (inHg)", "inhg"), |d| d)
+        .slider_and_dial(baro_slider("altimeter-hpa", "Altimeter (hPa)", "hpa"), |d| d)
         .action(
             Action::button("altimeter-preset", "Altimeter STD / Local")
                 .icon("gauge-circle")

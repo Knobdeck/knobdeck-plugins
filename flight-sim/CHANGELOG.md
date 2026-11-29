@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step).
+
 ## 1.0.0
 
 - First release: Microsoft Flight Simulator 2020 and 2024 over SimConnect. Autopilot master and
