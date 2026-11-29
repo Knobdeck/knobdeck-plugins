@@ -24,7 +24,7 @@ const ID: &str = "sd-devices";
 static FONT: &[u8] = include_bytes!("../assets/DejaVuSans.ttf");
 
 fn plugin(manager: Arc<Manager>) -> Plugin {
-    let mut p = Plugin::new(ID, ID).description("Use this vendor's deck devices with KnobDeck: their keys, display strips and dials.");
+    let mut p = Plugin::new(ID, ID).version(env!("CARGO_PKG_VERSION")).icon("app-icon.svg").description("Use this vendor's deck devices with KnobDeck: their keys, display strips and dials.");
     for layout in spec::layouts() {
         p = p.device_layout(layout);
     }

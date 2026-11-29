@@ -537,6 +537,16 @@
         "Meetings"
       ],
       "sort": 60
+    },
+    "sd-devices": {
+      "name": "sd-devices",
+      "summary": "Use a Stream Deck + with KnobDeck: its keys, display strip and dials, with profiles drawn like the device.",
+      "tags": [
+        "Streaming",
+        "Productivity"
+      ],
+      "featured": false,
+      "sort": 114
     }
   }
 }
