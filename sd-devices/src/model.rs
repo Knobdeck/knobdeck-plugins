@@ -25,6 +25,10 @@ pub struct Tile {
     pub icon: Option<(String, u32, u32)>,
     /// The icon is a picture of its own, not a glyph (the host's `image` flag).
     pub picture: bool,
+    /// An animated icon: its frame count, frames per atlas row and each frame's delay in ms.
+    pub frames: u32,
+    pub cols: u32,
+    pub delays: Vec<u32>,
     pub error: bool,
     /// A slider-like value 0..=1, from the tile's bar.
     pub value: Option<f32>,
@@ -36,6 +40,9 @@ impl Tile {
     fn from_json(v: &Value) -> Option<Tile> {
         let icon = v["icon"].as_object().and_then(|i| Some((i.get("id")?.as_str()?.to_owned(), i.get("w")?.as_u64()? as u32, i.get("h")?.as_u64()? as u32)));
         let picture = v["icon"]["image"].as_bool().unwrap_or(false);
+        let frames = v["icon"]["frames"].as_u64().unwrap_or(1).max(1) as u32;
+        let cols = v["icon"]["cols"].as_u64().unwrap_or(1).max(1) as u32;
+        let delays: Vec<u32> = v["icon"]["delays_ms"].as_array().map(|a| a.iter().filter_map(Value::as_u64).map(|d| d as u32).collect()).unwrap_or_default();
         let slider = &v["slider"];
         let value = slider["value"].as_f64().map(|x| {
             let (min, max) = (slider["min"].as_f64().unwrap_or(0.0), slider["max"].as_f64().unwrap_or(100.0));
@@ -50,6 +57,9 @@ impl Tile {
             title: v["title"].as_str().unwrap_or("").to_owned(),
             icon,
             picture,
+            frames,
+            cols,
+            delays,
             error: v["error"].is_string(),
             value,
             position: v["dial"].as_object().map(|d| (d.get("index").and_then(Value::as_u64).unwrap_or(0) as usize, d.get("count").and_then(Value::as_u64).unwrap_or(0) as usize)),
@@ -90,6 +100,9 @@ pub struct Deck<'f> {
     bg_full: Option<render::RgbaImage>,
     bg_strip: Option<render::RgbaImage>,
     screen: Option<render::RgbaImage>,
+    /// Time in ms since the deck began (the animations' clock) and the frame each animated tile shows.
+    clock: u64,
+    shown: HashMap<String, usize>,
 }
 
 /// What the plugin should do about an event.
@@ -104,7 +117,7 @@ pub enum Applied {
 
 impl<'f> Deck<'f> {
     pub fn new(spec: Spec, look: Look, font: Option<render::FontRef<'f>>) -> Self {
-        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None }
+        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None, clock: 0, shown: HashMap::new() }
     }
 
     /// `assets` event: images the tiles name.
@@ -120,6 +133,10 @@ impl<'f> Deck<'f> {
     /// Redraw the tiles whose icon is one of `ids`: images can arrive after the view that names
     /// them was drawn (the host sends them first, but the device is busy opening its view).
     pub fn redraw_for(&self, ids: &[String]) -> Vec<Draw> {
+        let waiting = self.tiles.values().any(|t| t.icon.as_ref().is_some_and(|(id, _, _)| ids.contains(id)));
+        if self.screen.is_some() {
+            return if waiting { vec![Draw::Screen { image: self.composite() }] } else { Vec::new() };
+        }
         self.tiles.values().filter(|t| t.icon.as_ref().is_some_and(|(id, _, _)| ids.contains(id))).filter_map(|t| self.draw(t)).collect()
     }
 
@@ -148,7 +165,88 @@ impl<'f> Deck<'f> {
         for t in changed {
             self.tiles.insert(t.id.clone(), t);
         }
+        // With a background the whole screen is one picture, made in layers and sent whole.
+        if self.screen.is_some() && !draws.is_empty() {
+            return (Applied::Draw(1), vec![Draw::Screen { image: self.composite() }]);
+        }
         (Applied::Draw(draws.len()), draws)
+    }
+
+    /// Whether the deck is drawn as one screen picture (it has a background).
+    pub fn layered(&self) -> bool {
+        self.screen.is_some()
+    }
+
+    /// The finished screen, in layers: the background on the whole display, the strip's own
+    /// background in its place (both already in `screen`), then every key and strip section
+    /// (icon and text) on top. Nothing is cut at a key's edge, so nothing can end up mismatched.
+    fn composite(&self) -> render::RgbaImage {
+        use render::image::imageops;
+        let (sw, sh) = self.spec.screen_px;
+        let mut c = self.screen.clone().unwrap_or_else(|| render::image::ImageBuffer::from_pixel(sw, sh, render::image::Rgba(self.look.empty)));
+        for t in self.tiles.values() {
+            match self.draw(t) {
+                Some(Draw::Key { index, image }) => {
+                    if let Some((x, y, _, _)) = self.spec.key_rect(index) {
+                        imageops::replace(&mut c, &image, i64::from(x), i64::from(y));
+                    }
+                }
+                Some(Draw::Section { index, image }) => {
+                    if let Some((x, y, _, _)) = self.spec.section_rect(index) {
+                        imageops::replace(&mut c, &image, i64::from(x), i64::from(y));
+                    }
+                }
+                _ => {}
+            }
+        }
+        c
+    }
+
+    /// Which frame of its icon a tile shows now (0 for a still).
+    fn frame_of(&self, t: &Tile) -> usize {
+        if t.frames <= 1 {
+            return 0;
+        }
+        let delay = |i: usize| u64::from(t.delays.get(i).copied().unwrap_or(100).max(20));
+        let total: u64 = (0..t.frames as usize).map(delay).sum();
+        let mut at = self.clock % total.max(1);
+        for i in 0..t.frames as usize {
+            if at < delay(i) {
+                return i;
+            }
+            at -= delay(i);
+        }
+        0
+    }
+
+    /// Whether any tile on the deck is animated.
+    pub fn animates(&self) -> bool {
+        self.tiles.values().any(|t| t.frames > 1 && t.icon.is_some())
+    }
+
+    /// The clock moved to `ms` since the deck began: redraw the animated tiles whose frame changed.
+    pub fn tick(&mut self, ms: u64) -> Vec<Draw> {
+        self.clock = ms;
+        let changed: Vec<String> = self
+            .tiles
+            .values()
+            .filter(|t| t.frames > 1 && t.icon.is_some())
+            .filter(|t| self.shown.get(&t.id) != Some(&self.frame_of(t)))
+            .map(|t| t.id.clone())
+            .collect();
+        if changed.is_empty() {
+            return Vec::new();
+        }
+        for id in &changed {
+            if let Some(t) = self.tiles.get(id) {
+                let f = self.frame_of(t);
+                self.shown.insert(id.clone(), f);
+            }
+        }
+        if self.screen.is_some() {
+            return vec![Draw::Screen { image: self.composite() }];
+        }
+        changed.iter().filter_map(|id| self.tiles.get(id)).filter_map(|t| self.draw(t)).collect()
     }
 
     /// `background` event: `{ full: { id } | null, strip: { id } | null }`, the images already added
@@ -176,6 +274,11 @@ impl<'f> Deck<'f> {
         }
         // No background any more: the screen goes back to black.
         let screen = self.screen.clone().unwrap_or_else(|| render::image::ImageBuffer::from_pixel(sw, sh, render::image::Rgba(self.look.empty)));
+        // With a background: the whole screen as one picture. Without one any more: black, then the
+        // keys and sections one by one again.
+        if self.screen.is_some() {
+            return (Applied::Draw(1), vec![Draw::Screen { image: self.composite() }]);
+        }
         let mut draws = vec![Draw::Screen { image: screen }];
         draws.extend(self.tiles.values().filter_map(|t| self.draw(t)));
         (Applied::Draw(draws.len()), draws)
@@ -198,13 +301,19 @@ impl<'f> Deck<'f> {
 
     /// The icon of a tile: its first frame (frames sit side by side in the image).
     fn icon_of(&self, t: &Tile) -> Option<render::RgbaImage> {
+        let frame = self.frame_of(t) as u32;
         let (id, w, h) = t.icon.as_ref()?;
         let Some(atlas) = self.images.get(id) else {
             knobdeck_sdk::log(format!("tile {}: its icon image {id} has not arrived", t.id));
             return None;
         };
         let (w, h) = ((*w).min(atlas.width()).max(1), (*h).min(atlas.height()).max(1));
-        Some(render::image::imageops::crop_imm(atlas, 0, 0, w, h).to_image())
+        // Frames sit side by side, `cols` to a row.
+        let (x, y) = ((frame % t.cols) * w, (frame / t.cols) * h);
+        if x + w > atlas.width() || y + h > atlas.height() {
+            return Some(render::image::imageops::crop_imm(atlas, 0, 0, w, h).to_image());
+        }
+        Some(render::image::imageops::crop_imm(atlas, x, y, w, h).to_image())
     }
 
     fn draw(&self, t: &Tile) -> Option<Draw> {
@@ -334,36 +443,85 @@ mod tests {
         assert_eq!(d.apply("theme", &json!({})).0, Applied::Nothing);
     }
 
-    #[test]
-    fn a_background_is_cut_to_the_screen_and_every_key_and_section_is_drawn_on_it() {
+    fn jpeg(c: [u8; 4], w: u32, h: u32) -> Vec<u8> {
         use render::image::{ImageBuffer, ImageFormat, Rgba};
-        let jpeg = |c: [u8; 4], w: u32, h: u32| {
-            let mut out = std::io::Cursor::new(Vec::new());
-            render::image::DynamicImage::ImageRgba8(ImageBuffer::from_pixel(w, h, Rgba(c))).to_rgb8().write_to(&mut out, ImageFormat::Jpeg).unwrap();
-            out.into_inner()
-        };
+        let mut out = std::io::Cursor::new(Vec::new());
+        render::image::DynamicImage::ImageRgba8(ImageBuffer::from_pixel(w, h, Rgba(c))).to_rgb8().write_to(&mut out, ImageFormat::Jpeg).unwrap();
+        out.into_inner()
+    }
+
+    fn near(p: [u8; 4], c: [u8; 3]) -> bool {
+        (0..3).all(|i| (i32::from(p[i]) - i32::from(c[i])).abs() < 12)
+    }
+
+    #[test]
+    fn a_background_makes_the_screen_one_picture_in_layers() {
         let mut d = deck();
-        d.apply("deck-view", &view(1, vec![tile("k1", "keys", 1, 0, "empty"), tile("s0", "dials", 0, 0, "dial_slot")]));
+        // The dial shows a value (a bar needs no font).
+        let mut s0 = tile("s0", "dials", 0, 0, "dial_slot");
+        s0["slider"] = json!({ "value": 60, "min": 0, "max": 100 });
+        d.apply("deck-view", &view(1, vec![tile("k1", "keys", 1, 0, "empty"), s0]));
+        assert!(!d.layered());
         // A big picture for the screen (it is cut down to 800 x 480) and another for the strip only.
         d.add_assets(&[("full".into(), jpeg([20, 120, 220, 255], 1600, 960)), ("strip".into(), jpeg([200, 40, 40, 255], 400, 50))]);
         let (applied, draws) = d.apply("background", &json!({ "full": { "id": "full" }, "strip": { "id": "strip" } }));
-        assert_eq!(applied, Applied::Draw(3));
-        let Draw::Screen { image } = &draws[0] else { panic!("the screen goes first") };
+        assert_eq!(applied, Applied::Draw(1), "one picture, not a piece per key");
+        let Draw::Screen { image } = &draws[0] else { panic!("the whole screen") };
         assert_eq!(image.dimensions(), (800, 480));
-        let near = |p: [u8; 4], c: [u8; 3]| (0..3).all(|i| (i32::from(p[i]) - i32::from(c[i])).abs() < 12);
-        assert!(near(image.get_pixel(400, 100).0, [20, 120, 220]), "the screen background above the strip");
-        assert!(near(image.get_pixel(400, 430).0, [200, 40, 40]), "the strip's own background in the strip");
-        // An empty key is the background under it; a section shows the strip's.
-        let key = draws.iter().find_map(|x| if let Draw::Key { index: 1, image } = x { Some(image) } else { None }).unwrap();
-        assert!(near(key.get_pixel(60, 60).0, [20, 120, 220]));
-        let sec = draws.iter().find_map(|x| if let Draw::Section { index: 0, image } = x { Some(image) } else { None }).unwrap();
-        assert!(near(sec.get_pixel(5, 5).0, [200, 40, 40]));
-        // Taking the backgrounds away: black again, redrawn.
+        assert!(d.layered());
+        // Layer 1: the background on the whole display, under the keys' places too.
+        assert!(near(image.get_pixel(400, 100).0, [20, 120, 220]));
+        let (kx, ky, _, _) = crate::spec::MODELS[0].key_rect(1).unwrap();
+        assert!(near(image.get_pixel(kx + 60, ky + 60).0, [20, 120, 220]), "an empty key is the background, with no seam");
+        // Layer 2: the strip's own background, in the strip only.
+        assert!(near(image.get_pixel(400, 470).0, [200, 40, 40]));
+        assert!(near(image.get_pixel(400, 375).0, [20, 120, 220]), "just above the strip: still the screen's");
+        // Layer 3: the dial's title and the like on top (the section is no longer just the background).
+        let (sx, sy, sw, sh) = crate::spec::MODELS[0].section_rect(0).unwrap();
+        let drawn = (0..sw).step_by(4).any(|x| (0..sh).step_by(4).any(|y| !near(image.get_pixel(sx + x, sy + y).0, [200, 40, 40])));
+        assert!(drawn, "the section's content is on top");
+        // A later change draws one whole screen again.
+        let (a, draws) = d.apply("deck-tiles", &json!({ "rev": 2, "base": 1, "tiles": [tile("k1", "keys", 1, 0, "button")] }));
+        assert!(matches!((a, draws.as_slice()), (Applied::Draw(1), [Draw::Screen { .. }])));
+        // Taking the backgrounds away: black, then the pieces one by one again.
         let (_, draws) = d.apply("background", &json!({ "full": null, "strip": null }));
         let Draw::Screen { image } = &draws[0] else { panic!() };
         assert_eq!(image.get_pixel(400, 100).0, [0, 0, 0, 255]);
+        assert!(draws.len() > 1 && !d.layered());
         // Nothing to take away: nothing happens.
         assert_eq!(d.apply("background", &json!({ "full": null, "strip": null })).0, Applied::Nothing);
+    }
+
+    #[test]
+    fn an_animated_icon_shows_the_frame_its_time_says_and_redraws_only_when_it_changes() {
+        use render::image::{ImageBuffer, ImageFormat, Rgba};
+        // Three frames side by side, 8 px each: red, green, blue, with delays 100, 100 and 200 ms.
+        let mut atlas = ImageBuffer::from_pixel(24, 8, Rgba([0, 0, 0, 255]));
+        for (i, c) in [[255u8, 0, 0], [0, 255, 0], [0, 0, 255]].iter().enumerate() {
+            for x in 0..8 {
+                for y in 0..8 {
+                    atlas.put_pixel(i as u32 * 8 + x, y, Rgba([c[0], c[1], c[2], 255]));
+                }
+            }
+        }
+        let mut png = std::io::Cursor::new(Vec::new());
+        atlas.write_to(&mut png, ImageFormat::Png).unwrap();
+        let mut d = deck();
+        d.add_assets(&[("gif".into(), png.into_inner())]);
+        let mut t = tile("k0", "keys", 0, 0, "button");
+        t["icon"] = json!({ "id": "gif", "w": 8, "h": 8, "frames": 3, "cols": 3, "delays_ms": [100, 100, 200], "image": true });
+        let (_, draws) = d.apply("deck-view", &view(1, vec![t]));
+        assert!(d.animates());
+        let Draw::Key { image, .. } = &draws[0] else { panic!() };
+        assert_eq!(image.get_pixel(60, 60).0, [255, 0, 0, 255], "frame 0 first");
+        assert_eq!(d.tick(0).len(), 1, "the first tick records the frame it shows");
+        assert!(d.tick(50).is_empty(), "still frame 0: nothing to send");
+        let Draw::Key { image, .. } = &d.tick(120)[0] else { panic!() };
+        assert_eq!(image.get_pixel(60, 60).0, [0, 255, 0, 255]);
+        let Draw::Key { image, .. } = &d.tick(250)[0] else { panic!() };
+        assert_eq!(image.get_pixel(60, 60).0, [0, 0, 255, 255]);
+        let Draw::Key { image, .. } = &d.tick(405)[0] else { panic!() };
+        assert_eq!(image.get_pixel(60, 60).0, [255, 0, 0, 255], "and it loops");
     }
 
     #[test]

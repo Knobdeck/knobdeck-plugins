@@ -80,6 +80,17 @@ impl<'f> Session<'f> {
         }
     }
 
+    /// Whether anything on the deck is animated (it needs `tick`).
+    pub fn animates(&self) -> bool {
+        self.deck.animates()
+    }
+
+    /// The animation clock: `ms` since the device was found. Redraws the frames that changed.
+    pub fn tick(&mut self, ms: u64, dev: &mut dyn Device) -> Result<(), Gone> {
+        let draws = self.deck.tick(ms);
+        self.write(draws, dev)
+    }
+
     /// Whether the host has given this device its deck.
     pub fn is_open(&self) -> bool {
         self.opened
