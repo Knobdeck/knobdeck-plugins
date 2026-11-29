@@ -307,7 +307,7 @@ mod tests {
         t["icon"] = json!({ "id": "missing", "w": 8, "h": 8, "frames": 1 });
         let (_, draws) = d.apply("deck-view", &view(2, vec![t]));
         let Draw::Key { image, .. } = &draws[0] else { panic!() };
-        assert_eq!(image.get_pixel(60, 60).0, Look::dark().key);
+        assert_eq!(image.get_pixel(60, 60).0, [0, 0, 0, 255], "plain: black, no plate");
     }
 
     #[test]
