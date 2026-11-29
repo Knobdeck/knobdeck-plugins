@@ -1,18 +1,16 @@
-//! What a Stream Deck + shows and does, as plain data (no USB, no process): the host's deck view
+//! What a deck device shows and does, as plain data (no USB, no process): the host's deck view
 //! in, bitmaps for the device out; the device's input in, host intents out.
 //!
-//! Layout `keys4x2-dials4`: keys are a 4 × 2 grid (index = row * 4 + col), the 4 dials sit under
-//! them, and each dial has one section of the display strip above it. Tiles carry their `region`
+//! Keys are a grid (index = row * cols + col), the dials sit under them, and each dial has one
+//! section of the display strip above it; how many of each is the model's [`Spec`]. Tiles carry their `region`
 //! (`keys` / `dials`) and their position inside it, as `knobdeck_core::deck_view::region_tiles` makes them.
 
 use std::collections::HashMap;
 
 use knobdeck_sdk::render::{self, DialArt, KeyArt, Look};
-use serde_json::{json, Value};
 
-pub const KEYS: usize = 8;
-pub const KEY_COLS: usize = 4;
-pub const DIALS: usize = 4;
+use crate::spec::Spec;
+use serde_json::{json, Value};
 
 /// One tile of the host's deck view, as much as the device needs.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -63,26 +61,13 @@ pub enum Draw {
     Section { index: usize, image: render::RgbaImage },
 }
 
-/// Pixel sizes of the device's screens.
-#[derive(Debug, Clone, Copy)]
-pub struct Sizes {
-    pub key: u32,
-    pub section: (u32, u32),
-}
-
-impl Default for Sizes {
-    fn default() -> Self {
-        Sizes { key: 120, section: (200, 100) }
-    }
-}
-
 /// One device's deck.
 pub struct Deck<'f> {
     tiles: HashMap<String, Tile>,
     images: HashMap<String, render::RgbaImage>,
     rev: u64,
     held: Option<String>,
-    sizes: Sizes,
+    spec: Spec,
     look: Look,
     font: Option<render::FontRef<'f>>,
 }
@@ -98,8 +83,8 @@ pub enum Applied {
 }
 
 impl<'f> Deck<'f> {
-    pub fn new(sizes: Sizes, look: Look, font: Option<render::FontRef<'f>>) -> Self {
-        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, sizes, look, font }
+    pub fn new(spec: Spec, look: Look, font: Option<render::FontRef<'f>>) -> Self {
+        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font }
     }
 
     /// `assets` event: images the tiles name.
@@ -147,13 +132,13 @@ impl<'f> Deck<'f> {
     fn draw(&self, t: &Tile) -> Option<Draw> {
         let icon = self.icon_of(t);
         match t.region.as_str() {
-            "keys" if t.col < KEY_COLS && t.row < KEYS / KEY_COLS => {
+            "keys" if t.col < self.spec.key_cols && t.row < self.spec.key_rows => {
                 let art = KeyArt { title: &t.title, icon: icon.as_ref(), empty: t.kind == "empty", error: t.error, active: false };
-                Some(Draw::Key { index: t.row * KEY_COLS + t.col, image: render::render_key(&art, self.sizes.key, &self.look, self.font.as_ref()) })
+                Some(Draw::Key { index: t.row * self.spec.key_cols + t.col, image: render::render_key(&art, self.spec.key_px, &self.look, self.font.as_ref()) })
             }
-            "dials" if t.col < DIALS => {
+            "dials" if t.col < self.spec.dials => {
                 let art = DialArt { title: &t.title, icon: icon.as_ref(), value: t.value, position: t.position, error: t.error };
-                let (w, h) = self.sizes.section;
+                let (w, h) = self.spec.section_px;
                 Some(Draw::Section { index: t.col, image: render::render_dial(&art, w, h, &self.look, self.font.as_ref()) })
             }
             _ => None,
@@ -161,7 +146,7 @@ impl<'f> Deck<'f> {
     }
 
     fn key_tile(&self, index: usize) -> Option<&Tile> {
-        self.tiles.values().find(|t| t.region == "keys" && t.row * KEY_COLS + t.col == index)
+        self.tiles.values().find(|t| t.region == "keys" && t.row * self.spec.key_cols + t.col == index)
     }
 
     fn dial_tile(&self, index: usize) -> Option<&Tile> {
@@ -215,6 +200,7 @@ impl<'f> Deck<'f> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::spec::MODELS;
     use knobdeck_sdk::render::image::{ImageBuffer, Rgba};
 
     fn tile(id: &str, region: &str, col: usize, row: usize, kind: &str) -> Value {
@@ -226,7 +212,7 @@ mod tests {
     }
 
     fn deck() -> Deck<'static> {
-        Deck::new(Sizes::default(), Look::dark(), None)
+        Deck::new(MODELS[0], Look::dark(), None)
     }
 
     fn png(c: [u8; 4]) -> Vec<u8> {
@@ -315,5 +301,24 @@ mod tests {
         let (_, with) = d.apply("deck-view", &view(1, vec![t]));
         let (_, without) = d.apply("deck-view", &view(2, vec![tile("s0", "dials", 0, 0, "dial_slot")]));
         assert_ne!(with, without);
+    }
+
+    #[test]
+    fn the_bundled_font_draws_titles_and_another_model_changes_the_grid() {
+        let font = render::FontRef::try_from_slice(include_bytes!("../assets/DejaVuSans.ttf")).unwrap();
+        let mut with = Deck::new(MODELS[0], Look::dark(), Some(font));
+        let mut without = deck();
+        let v = view(1, vec![tile("Mute", "keys", 0, 0, "button")]);
+        let (_, a) = with.apply("deck-view", &v);
+        let (_, b) = without.apply("deck-view", &v);
+        assert_ne!(a, b, "the title is drawn");
+        // A model with 3 × 2 keys and no dials: key 3 is the second row's first, there are no dials.
+        let small = Spec { model: "small", key_cols: 3, key_rows: 2, dials: 0, key_px: 72, section_px: (0, 0) };
+        let mut d = Deck::new(small, Look::dark(), None);
+        let (_, draws) = d.apply("deck-view", &view(1, vec![tile("k", "keys", 0, 1, "button"), tile("x", "keys", 3, 0, "button"), tile("s", "dials", 0, 0, "dial_slot")]));
+        assert_eq!(draws.len(), 1);
+        assert!(matches!(&draws[0], Draw::Key { index: 3, image } if image.dimensions() == (72, 72)));
+        assert_eq!(d.key_down(3), Some(json!({ "intent": "press", "tile": "k" })));
+        assert_eq!(d.dial_press(0), None);
     }
 }

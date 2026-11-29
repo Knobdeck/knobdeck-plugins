@@ -1,4 +1,4 @@
-//! The USB side, behind a trait: what the plugin needs from a Stream Deck + and nothing about how
+//! The USB side, behind a trait: what the plugin needs from a deck device and nothing about how
 //! it is spoken to. The real device (HID) implements [`Device`]; [`fake::Fake`] is the in-memory
 //! one the tests and a future simulator use.
 
@@ -19,12 +19,13 @@ pub enum Input {
 pub struct Gone;
 
 pub trait Device: Send {
+    /// What this model has.
+    fn spec(&self) -> crate::spec::Spec;
     /// Stable per physical device: its serial number.
     fn serial(&self) -> String;
-    fn model(&self) -> String;
-    /// Show a JPEG on key `index` (0..8, row-major).
+    /// Show a JPEG on key `index` (row-major).
     fn set_key(&mut self, index: usize, jpeg: &[u8]) -> Result<(), Gone>;
-    /// Show a JPEG on the strip section above dial `index` (0..4).
+    /// Show a JPEG on the strip section above dial `index`.
     fn set_section(&mut self, index: usize, jpeg: &[u8]) -> Result<(), Gone>;
     fn set_brightness(&mut self, percent: u8) -> Result<(), Gone>;
     /// The next input, waiting up to `timeout`; None = nothing happened.
@@ -39,6 +40,7 @@ pub mod fake {
     #[derive(Default)]
     pub struct Fake {
         pub serial: String,
+        pub spec: Option<crate::spec::Spec>,
         pub inputs: VecDeque<Input>,
         pub keys: Vec<Option<Vec<u8>>>,
         pub sections: Vec<Option<Vec<u8>>>,
@@ -48,7 +50,7 @@ pub mod fake {
 
     impl Fake {
         pub fn new(serial: &str) -> Fake {
-            Fake { serial: serial.to_owned(), keys: vec![None; 8], sections: vec![None; 4], ..Default::default() }
+            Fake { serial: serial.to_owned(), spec: Some(crate::spec::MODELS[0]), keys: vec![None; 8], sections: vec![None; 4], ..Default::default() }
         }
     }
 
@@ -56,8 +58,8 @@ pub mod fake {
         fn serial(&self) -> String {
             self.serial.clone()
         }
-        fn model(&self) -> String {
-            "Fake 8-key deck with 4 dials".into()
+        fn spec(&self) -> crate::spec::Spec {
+            self.spec.unwrap_or(crate::spec::MODELS[0])
         }
         fn set_key(&mut self, index: usize, jpeg: &[u8]) -> Result<(), Gone> {
             if self.unplugged {

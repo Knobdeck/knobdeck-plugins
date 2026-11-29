@@ -7,13 +7,14 @@ use knobdeck_sdk::render::{self, FontRef, Look};
 use serde_json::{json, Value};
 
 use crate::device::{Device, Gone, Input};
-use crate::model::{Applied, Deck, Draw, Sizes};
+use crate::model::{Applied, Deck, Draw};
+use crate::spec::Spec;
 
 /// KnobDeck, as far as a device needs it.
 pub trait Host {
     fn command(&self, device_id: &str, cmd: &str, params: Value) -> Result<Value, String>;
     /// A device is plugged in.
-    fn attach(&self, _device_id: &str, _label: &str, _model: &str) -> Result<(), String> {
+    fn attach(&self, _device_id: &str, _layout: &str, _label: &str) -> Result<(), String> {
         Ok(())
     }
     /// A device is gone.
@@ -30,9 +31,9 @@ impl Host for SdkHost {
         knobdeck_sdk::device_command(device_id, cmd, params).map_err(|e| e.message().to_string())
     }
 
-    fn attach(&self, device_id: &str, label: &str, model: &str) -> Result<(), String> {
+    fn attach(&self, device_id: &str, layout: &str, label: &str) -> Result<(), String> {
         use knobdeck_sdk::protocol::device::DeviceAttach;
-        knobdeck_sdk::device_attach(&DeviceAttach { device_id: device_id.to_owned(), layout: crate::LAYOUT.to_owned(), label: Some(label.to_owned()), model: Some(model.to_owned()) })
+        knobdeck_sdk::device_attach(&DeviceAttach { device_id: device_id.to_owned(), layout: layout.to_owned(), label: Some(label.to_owned()), model: Some(label.to_owned()) })
             .map_err(|e| e.message().to_string())
     }
 
@@ -41,23 +42,23 @@ impl Host for SdkHost {
     }
 }
 
-/// The grid a Stream Deck + shows: 4 keys wide, 2 rows of keys and the row of dials.
-const OPEN: (u64, u64) = (4, 3);
 const JPEG_QUALITY: u8 = 90;
 
 pub struct Session<'f> {
     pub id: String,
     deck: Deck<'f>,
+    /// The grid the device shows: its keys, and the row of dials.
+    open: (u64, u64),
 }
 
 impl<'f> Session<'f> {
-    pub fn new(id: &str, font: Option<FontRef<'f>>) -> Self {
-        Session { id: id.to_owned(), deck: Deck::new(Sizes::default(), Look::dark(), font) }
+    pub fn new(id: &str, spec: Spec, font: Option<FontRef<'f>>) -> Self {
+        Session { id: id.to_owned(), deck: Deck::new(spec, Look::dark(), font), open: (spec.key_cols as u64, spec.grid_rows() as u64) }
     }
 
     /// Ask for the deck. The host answers with the view and then keeps the device up to date.
     pub fn open(&mut self, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
-        match host.command(&self.id, "deck_view_open", json!({ "cols": OPEN.0, "rows": OPEN.1 })) {
+        match host.command(&self.id, "deck_view_open", json!({ "cols": self.open.0, "rows": self.open.1 })) {
             Ok(v) => self.apply_answer(&v, host, dev),
             Err(e) => {
                 knobdeck_sdk::log(format!("deck_view_open: {e}"));
@@ -176,7 +177,7 @@ mod tests {
             Ok(json!({ "view": view(2, vec![tile("k0", "keys", 0, 0, "button"), tile("s0", "dials", 0, 0, "dial_slot")]) })),
         ]);
         let mut dev = Fake::new("S1");
-        let mut s = Session::new("p:S1", None);
+        let mut s = Session::new("p:S1", crate::spec::MODELS[0], None);
         s.open(&host, &mut dev).unwrap();
         assert_eq!(host.asked.borrow()[0], ("deck_view_open".to_owned(), json!({ "cols": 4, "rows": 3 })));
         assert!(dev.keys[0].is_some() && dev.sections[0].is_some() && dev.keys[1].is_none());
@@ -195,7 +196,7 @@ mod tests {
     fn pushed_patches_redraw_only_their_keys_and_a_stale_one_reopens() {
         let host = Script::new(vec![Ok(view(1, vec![tile("k0", "keys", 0, 0, "button"), tile("k1", "keys", 1, 0, "button")])), Ok(view(7, vec![tile("k0", "keys", 0, 0, "button")]))]);
         let mut dev = Fake::new("S1");
-        let mut s = Session::new("p:S1", None);
+        let mut s = Session::new("p:S1", crate::spec::MODELS[0], None);
         s.open(&host, &mut dev).unwrap();
         dev.keys = vec![None; 8];
         s.on_event(&event("deck-tiles", json!({ "rev": 2, "base": 1, "tiles": [tile("k1", "keys", 1, 0, "toggle")] })), &host, &mut dev).unwrap();
@@ -210,7 +211,7 @@ mod tests {
     fn assets_arrive_first_and_a_failing_host_leaves_the_device_alone() {
         let host = Script::new(vec![Err("this device is switched off in KnobDeck's Devices".into())]);
         let mut dev = Fake::new("S1");
-        let mut s = Session::new("p:S1", None);
+        let mut s = Session::new("p:S1", crate::spec::MODELS[0], None);
         let png = render::encode_png(&render::RgbaImage::from_pixel(8, 8, render::image::Rgba([255, 0, 0, 255]))).unwrap();
         let b64 = base64::engine::general_purpose::STANDARD.encode(png);
         let mut ev = event("assets", Value::Null);
@@ -225,7 +226,7 @@ mod tests {
         let host = Script::new(vec![Ok(view(1, vec![tile("k0", "keys", 0, 0, "button")]))]);
         let mut dev = Fake::new("S1");
         dev.unplugged = true;
-        let mut s = Session::new("p:S1", None);
+        let mut s = Session::new("p:S1", crate::spec::MODELS[0], None);
         assert_eq!(s.open(&host, &mut dev), Err(Gone));
     }
 }

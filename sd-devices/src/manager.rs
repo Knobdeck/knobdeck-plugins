@@ -43,13 +43,14 @@ impl Manager {
     /// Returns the thread that runs its input loop (it ends when the device is gone).
     pub fn add(self: &Arc<Self>, dev: Box<dyn Device>, host: Arc<dyn Host + Send + Sync>, font: Option<knobdeck_sdk::render::FontRef<'static>>) -> std::thread::JoinHandle<()> {
         let id = dev.serial();
-        let model = dev.model();
+        let spec = dev.spec();
+        let (layout, label) = (spec.layout_id(), spec.model);
         // The id the host knows it by is `<plugin id>:<serial>`; commands are sent with the serial.
-        let live = Arc::new(Mutex::new(Live { session: Session::new(&id, font), dev }));
+        let live = Arc::new(Mutex::new(Live { session: Session::new(&id, spec, font), dev }));
         self.live.lock().unwrap().insert(id.clone(), live.clone());
         let me = self.clone();
         std::thread::spawn(move || {
-            if let Err(e) = host.attach(&id, &model, &model) {
+            if let Err(e) = host.attach(&id, &layout, label) {
                 knobdeck_sdk::log(format!("device {id}: attach refused: {e}"));
                 me.live.lock().unwrap().remove(&id);
                 return;
@@ -125,7 +126,7 @@ mod tests {
             self.calls.lock().unwrap().push((cmd.to_owned(), params));
             Ok(json!({ "rev": 1, "tiles": [{ "id": "k0", "region": "keys", "col": 0, "row": 0, "kind": "button", "title": "k0" }] }))
         }
-        fn attach(&self, id: &str, _l: &str, _m: &str) -> Result<(), String> {
+        fn attach(&self, id: &str, _layout: &str, _label: &str) -> Result<(), String> {
             self.attached.lock().unwrap().push(id.to_owned());
             Ok(())
         }
