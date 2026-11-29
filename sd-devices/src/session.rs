@@ -43,6 +43,8 @@ impl Host for SdkHost {
 }
 
 const JPEG_QUALITY: u8 = 90;
+/// The shortest time between two whole-screen pictures.
+const SCREEN_GAP: std::time::Duration = std::time::Duration::from_millis(250);
 
 pub struct Session<'f> {
     pub id: String,
@@ -53,11 +55,14 @@ pub struct Session<'f> {
     /// KnobDeck, or KnobDeck was not ready) the device is asked again.
     opened: bool,
     last_refusal: Option<String>,
+    /// The last full-screen picture sent, and one held back because the last went too recently.
+    screen_sent: Option<std::time::Instant>,
+    screen_held: Option<render::RgbaImage>,
 }
 
 impl<'f> Session<'f> {
     pub fn new(id: &str, spec: Spec, font: Option<FontRef<'f>>) -> Self {
-        Session { id: id.to_owned(), deck: Deck::new(spec, Look::dark(), font), open: (spec.key_cols as u64, spec.grid_rows() as u64), opened: false, last_refusal: None }
+        Session { id: id.to_owned(), deck: Deck::new(spec, Look::dark(), font), open: (spec.key_cols as u64, spec.grid_rows() as u64), opened: false, last_refusal: None, screen_sent: None, screen_held: None }
     }
 
     /// Ask for the deck. The host answers with the view and then keeps the device up to date.
@@ -82,13 +87,25 @@ impl<'f> Session<'f> {
 
     /// Whether anything on the deck is animated (it needs `tick`).
     pub fn animates(&self) -> bool {
-        self.deck.animates()
+        self.deck.animates() || self.screen_held.is_some()
     }
 
     /// The animation clock: `ms` since the device was found. Redraws the frames that changed.
     pub fn tick(&mut self, ms: u64, dev: &mut dyn Device) -> Result<(), Gone> {
         let draws = self.deck.tick(ms);
-        self.write(draws, dev)
+        self.write(draws, dev)?;
+        // A screen held back is sent once its time is up.
+        if self.screen_held.is_some() && self.screen_sent.is_none_or(|t| t.elapsed() >= SCREEN_GAP) {
+            if let Some(image) = self.screen_held.take() {
+                self.send_screen(image, dev)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a screen is waiting to be sent (the clock has to keep running).
+    pub fn has_held(&self) -> bool {
+        self.screen_held.is_some()
     }
 
     /// Whether the host has given this device its deck.
@@ -125,13 +142,26 @@ impl<'f> Session<'f> {
         Ok(())
     }
 
+    /// A whole-screen picture is tens of KB (dozens of reports): at most one every `SCREEN_GAP`.
+    /// One that comes sooner is held and sent (the newest) when the time is up.
+    fn send_screen(&mut self, image: render::RgbaImage, dev: &mut dyn Device) -> Result<(), Gone> {
+        let due = self.screen_sent.is_none_or(|t| t.elapsed() >= SCREEN_GAP);
+        if !due {
+            self.screen_held = Some(image);
+            return Ok(());
+        }
+        self.screen_held = None;
+        self.screen_sent = Some(std::time::Instant::now());
+        dev.set_screen(&render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())
+    }
+
     /// Send the bitmaps to the device (JPEG, as it takes them).
-    fn write(&self, draws: Vec<Draw>, dev: &mut dyn Device) -> Result<(), Gone> {
+    fn write(&mut self, draws: Vec<Draw>, dev: &mut dyn Device) -> Result<(), Gone> {
         for d in draws {
             match d {
                 Draw::Key { index, image } => dev.set_key(index, &render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
                 Draw::Section { index, image } => dev.set_section(index, &render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
-                Draw::Screen { image } => dev.set_screen(&render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
+                Draw::Screen { image } => self.send_screen(image, dev)?,
             }
         }
         Ok(())
@@ -228,6 +258,24 @@ mod tests {
         let asked = host.asked.borrow();
         assert_eq!(asked[2].1, json!({ "intent": "dial_turn", "tile": "s0", "ticks": 2 }));
         assert_eq!(asked[3].1, json!({ "intent": "press", "tile": "s0" }));
+    }
+
+    #[test]
+    fn whole_screen_pictures_are_spaced_and_only_the_newest_waiting_one_is_sent() {
+        let mut dev = Fake::new("S1");
+        let mut s = Session::new("p:S1", crate::spec::MODELS[0], None);
+        let pic = |c: u8| render::image::ImageBuffer::from_pixel(8, 8, render::image::Rgba([c, c, c, 255]));
+        s.send_screen(pic(10), &mut dev).unwrap();
+        let first = dev.screen.clone().unwrap();
+        // Two more at once: held, the device sees nothing new yet.
+        s.send_screen(pic(100), &mut dev).unwrap();
+        s.send_screen(pic(200), &mut dev).unwrap();
+        assert_eq!(dev.screen.as_ref().unwrap(), &first);
+        assert!(s.has_held() && s.animates(), "the clock must keep running to send it");
+        std::thread::sleep(SCREEN_GAP + std::time::Duration::from_millis(20));
+        s.tick(0, &mut dev).unwrap();
+        assert_ne!(dev.screen.as_ref().unwrap(), &first, "the newest went");
+        assert!(!s.has_held());
     }
 
     #[test]

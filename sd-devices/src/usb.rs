@@ -159,7 +159,18 @@ pub struct UsbDeck {
 impl UsbDeck {
     fn write(&self, reports: Vec<Vec<u8>>) -> Result<(), Gone> {
         for r in reports {
-            self.dev.write(&r).map_err(|_| Gone)?;
+            // A full queue (the device is busy) is not an unplugged device: wait a little and try again.
+            let mut tries = 0;
+            loop {
+                match self.dev.write(&r) {
+                    Ok(_) => break,
+                    Err(_) if tries < 40 => {
+                        tries += 1;
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => return Err(Gone),
+                }
+            }
         }
         Ok(())
     }

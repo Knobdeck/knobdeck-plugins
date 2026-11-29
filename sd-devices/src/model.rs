@@ -103,6 +103,8 @@ pub struct Deck<'f> {
     /// Time in ms since the deck began (the animations' clock) and the frame each animated tile shows.
     clock: u64,
     shown: HashMap<String, usize>,
+    /// Icon images already reported missing.
+    missing: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
 /// What the plugin should do about an event.
@@ -117,7 +119,7 @@ pub enum Applied {
 
 impl<'f> Deck<'f> {
     pub fn new(spec: Spec, look: Look, font: Option<render::FontRef<'f>>) -> Self {
-        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None, clock: 0, shown: HashMap::new() }
+        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None, clock: 0, shown: HashMap::new(), missing: Default::default() }
     }
 
     /// `assets` event: images the tiles name.
@@ -126,6 +128,9 @@ impl<'f> Deck<'f> {
             // PNG (icons) or JPEG (backgrounds).
             if let Ok(img) = render::image::load_from_memory(bytes) {
                 self.images.insert(id.clone(), img.to_rgba8());
+                self.missing.lock().unwrap().remove(id);
+            } else {
+                knobdeck_sdk::log(format!("image {id}: not an image this plugin reads"));
             }
         }
     }
@@ -221,7 +226,12 @@ impl<'f> Deck<'f> {
 
     /// Whether any tile on the deck is animated.
     pub fn animates(&self) -> bool {
-        self.tiles.values().any(|t| t.frames > 1 && t.icon.is_some())
+        self.tiles.values().any(|t| self.animated(t))
+    }
+
+    /// A tile that plays: several frames, and the image that holds them has arrived.
+    fn animated(&self, t: &Tile) -> bool {
+        t.frames > 1 && t.icon.as_ref().is_some_and(|(id, _, _)| self.images.contains_key(id))
     }
 
     /// The clock moved to `ms` since the deck began: redraw the animated tiles whose frame changed.
@@ -230,7 +240,7 @@ impl<'f> Deck<'f> {
         let changed: Vec<String> = self
             .tiles
             .values()
-            .filter(|t| t.frames > 1 && t.icon.is_some())
+            .filter(|t| self.animated(t))
             .filter(|t| self.shown.get(&t.id) != Some(&self.frame_of(t)))
             .map(|t| t.id.clone())
             .collect();
@@ -304,7 +314,10 @@ impl<'f> Deck<'f> {
         let frame = self.frame_of(t) as u32;
         let (id, w, h) = t.icon.as_ref()?;
         let Some(atlas) = self.images.get(id) else {
-            knobdeck_sdk::log(format!("tile {}: its icon image {id} has not arrived", t.id));
+            // Said once per image, not at every redraw.
+            if self.missing.lock().unwrap().insert(id.clone()) {
+                knobdeck_sdk::log(format!("tile {}: its icon image {id} has not arrived", t.id));
+            }
             return None;
         };
         let (w, h) = ((*w).min(atlas.width()).max(1), (*h).min(atlas.height()).max(1));
