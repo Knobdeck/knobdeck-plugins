@@ -158,7 +158,12 @@ pub struct UsbDeck {
 
 impl UsbDeck {
     fn write(&self, reports: Vec<Vec<u8>>) -> Result<(), Gone> {
-        for r in reports {
+        for (n, r) in reports.into_iter().enumerate() {
+            // A long image is many reports: a short breath every few of them keeps a slow receiver
+            // (or a virtual device) from being flooded.
+            if n > 0 && n % 8 == 0 {
+                std::thread::sleep(Duration::from_micros(400));
+            }
             // A full queue (the device is busy) is not an unplugged device: wait a little and try again.
             let mut tries = 0;
             loop {

@@ -43,6 +43,8 @@ impl Host for SdkHost {
 }
 
 const JPEG_QUALITY: u8 = 90;
+/// A whole-screen picture is big (a photo): a little more compression keeps its report count down.
+const SCREEN_QUALITY: u8 = 78;
 /// The shortest time between two whole-screen pictures.
 const SCREEN_GAP: std::time::Duration = std::time::Duration::from_millis(250);
 
@@ -155,7 +157,7 @@ impl<'f> Session<'f> {
         }
         self.screen_held = None;
         self.screen_sent = Some(std::time::Instant::now());
-        dev.set_screen(&render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())
+        dev.set_screen(&render::encode_jpeg(&image, SCREEN_QUALITY).unwrap_or_default())
     }
 
     /// Send the bitmaps to the device (JPEG, as it takes them).
