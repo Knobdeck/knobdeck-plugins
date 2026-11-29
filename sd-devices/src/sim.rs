@@ -212,7 +212,7 @@ body{background:#16181c;color:#cfd3da;font:14px system-ui;margin:0;display:flex;
 #mock{--u:1.2px}
 [data-region=keys]{background-size:cover;background-position:center;cursor:pointer}
 [data-region=keys]:active{outline:2px solid #6aa0ff}
-[data-region=dials]{background-size:cover;background-position:center;cursor:pointer}
+[data-region=dials]{background-size:100% 100%;background-position:center;cursor:pointer}
 [data-knob]{cursor:pointer;touch-action:none}
 [data-knob]:active{outline:2px solid #6aa0ff}
 #dialbtns{display:flex;gap:14px}

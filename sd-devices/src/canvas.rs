@@ -10,7 +10,7 @@ use crate::spec::Spec;
 const KEY: f32 = 100.0;
 const GAP: f32 = 14.0;
 const PAD: f32 = 40.0;
-const STRIP_H: f32 = 52.0;
+const STRIP_H: f32 = 60.0; // a section is 2:1 like its 200x100 image
 const DIAL: f32 = 74.0;
 
 fn u(n: f32) -> String {
