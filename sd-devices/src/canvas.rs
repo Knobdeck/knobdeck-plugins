@@ -1,14 +1,13 @@
 //! How the editor draws a model: a static HTML fragment the host mounts in place of its own grid
 //! (`LayoutDecl::canvas`), so the profile looks like the device: the screen with its keys and the
-//! strip along its bottom, and the dials below it. Places come from `mockup::geometry`, the same as
-//! the simulator's, in device pixels.
+//! strip along its bottom, and the dials below it. Places come from `geometry::geometry`, in device pixels.
 //!
 //! Where a thing is dropped and where it is shown differ for a dial: the knob is the drop zone
 //! (`data-region` / `data-index`) and its strip section is where its tile is drawn
 //! (`data-show-region` / `data-show-index`). A key is both, so it has only the first.
 //! All sizes are `calc(var(--u) * N)`: the host sets `--u` to fit the space.
 
-use crate::mockup::{geometry, Rect, DIAL_R};
+use crate::geometry::{geometry, Rect, DIAL_R};
 use crate::spec::Spec;
 
 fn u(n: f32) -> String {

@@ -1,6 +1,6 @@
 //! The USB side, behind a trait: what the plugin needs from a deck device and nothing about how
 //! it is spoken to. The real device (HID) implements [`Device`]; [`fake::Fake`] is the in-memory
-//! one the tests and a future simulator use.
+//! one the tests use.
 
 /// What the user did on the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

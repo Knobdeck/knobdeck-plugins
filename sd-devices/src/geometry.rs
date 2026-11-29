@@ -1,12 +1,10 @@
-//! The device itself: one screen (`Spec::screen_px`, 800 x 480 on the Stream Deck +) that shows
+//! Where things are on the device, for the editor's canvas (`canvas.rs`): one screen (`Spec::screen_px`, 800 x 480 on the Stream Deck +) that shows
 //! the keys (120 x 120 each, spanning the screen's full width) and, along its bottom, the strip
 //! (one 200 x 100 section per dial, edge to edge), and the dials below the screen, each under its
-//! section. All numbers are device pixels. The simulator draws what the USB side sent at these
-//! places (layer 1) and the body over it (layer 2); the editor's canvas (`canvas.rs`) uses the
-//! same places. The body's look is approximate: it places things, it is not a measured model.
+//! section. All numbers are device pixels. The look is approximate: it places things, it is not a
+//! measured model. (The simulator / fake USB device are a separate test tool, `knobdeck-dev-tools`.)
 
 use crate::spec::Spec;
-use serde_json::{json, Value};
 
 pub const PAD: f32 = 60.0;
 const DIAL_GAP: f32 = 44.0;
@@ -60,53 +58,6 @@ pub fn geometry(spec: &Spec) -> Geometry {
     Geometry { w: sw + 2.0 * PAD, h, screen, keys, sections, dials }
 }
 
-fn rect_json(r: &Rect) -> Value {
-    json!({ "x": r.x, "y": r.y, "w": r.w, "h": r.h })
-}
-
-/// Where everything is, for the simulator page.
-pub fn layout(spec: &Spec) -> Value {
-    let g = geometry(spec);
-    json!({
-        "w": g.w, "h": g.h,
-        "screen": rect_json(&g.screen),
-        "keys": g.keys.iter().map(rect_json).collect::<Vec<_>>(),
-        "sections": g.sections.iter().map(rect_json).collect::<Vec<_>>(),
-        "dials": g.dials.iter().map(|(x, y)| json!({ "x": x, "y": y, "r": DIAL_R })).collect::<Vec<_>>(),
-    })
-}
-
-/// The body: an opening where the screen is, and the dials.
-pub fn svg(spec: &Spec) -> String {
-    let g = geometry(spec);
-    let sc = g.screen;
-    let mut s = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\">\
-<defs><linearGradient id=\"b\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#34363d\"/><stop offset=\".55\" stop-color=\"#1a1b1f\"/><stop offset=\"1\" stop-color=\"#101114\"/></linearGradient>\
-<radialGradient id=\"k\" cx=\".35\" cy=\".3\" r=\".8\"><stop offset=\"0\" stop-color=\"#555862\"/><stop offset=\".7\" stop-color=\"#1d1e22\"/></radialGradient>\
-<mask id=\"m\"><rect width=\"{w}\" height=\"{h}\" fill=\"#fff\"/><rect x=\"{x}\" y=\"{y}\" width=\"{sw}\" height=\"{sh}\" rx=\"14\" fill=\"#000\"/></mask></defs>\
-<rect width=\"{w}\" height=\"{h}\" rx=\"60\" fill=\"url(#b)\" mask=\"url(#m)\"/>\
-<rect x=\"{x}\" y=\"{y}\" width=\"{sw}\" height=\"{sh}\" rx=\"14\" fill=\"none\" stroke=\"#07080a\" stroke-width=\"4\"/>",
-        w = g.w,
-        h = g.h,
-        x = sc.x,
-        y = sc.y,
-        sw = sc.w,
-        sh = sc.h
-    );
-    for (x, y) in &g.dials {
-        s.push_str(&format!(
-            "<circle cx=\"{x}\" cy=\"{y}\" r=\"{r}\" fill=\"url(#k)\" stroke=\"#07080a\" stroke-width=\"3\"/><circle cx=\"{x}\" cy=\"{y}\" r=\"{r2}\" fill=\"none\" stroke=\"#3a3d45\" stroke-width=\"2\"/><rect x=\"{nx}\" y=\"{ny}\" width=\"6\" height=\"16\" rx=\"3\" fill=\"#8b8f99\"/>",
-            r = DIAL_R,
-            r2 = DIAL_R - 8.0,
-            nx = x - 3.0,
-            ny = y - DIAL_R + 10.0
-        ));
-    }
-    s.push_str("</svg>");
-    s
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,14 +85,5 @@ mod tests {
         // A dial is under its section's middle, below the screen.
         assert_eq!(g.dials[2].0, g.sections[2].x + 100.0);
         assert!(g.dials[2].1 - DIAL_R > g.screen.y + g.screen.h);
-    }
-
-    #[test]
-    fn the_body_has_one_opening_for_the_screen_and_a_model_without_dials_has_no_strip() {
-        let s = svg(&MODELS[0]);
-        assert!(s.starts_with("<svg") && s.matches("<circle").count() >= 4 && s.matches("<mask").count() == 1);
-        let mut m = MODELS[0];
-        m.dials = 0;
-        assert!(!svg(&m).contains("<circle") && layout(&m)["sections"].as_array().unwrap().is_empty());
     }
 }

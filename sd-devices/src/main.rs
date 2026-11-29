@@ -3,11 +3,10 @@
 //! shows into pictures. The models are a table (`spec.rs`); the logic is the same for all.
 mod canvas;
 mod device;
+mod geometry;
 mod manager;
-mod mockup;
 mod model;
 mod session;
-mod sim;
 mod spec;
 
 use std::sync::Arc;
@@ -34,11 +33,7 @@ fn plugin(manager: Arc<Manager>) -> Plugin {
 fn main() {
     let manager = Arc::new(Manager::default());
     // The USB bus comes with the real device module; until then nothing is found.
-    // `SD_DEVICES_SIM=1` swaps in the simulated deck (a local web page), for development.
-    let mut bus: Box<dyn Bus> = match sim::port_from_env().and_then(sim::start) {
-        Some(sim) => Box::new(sim),
-        None => Box::new(NoBus),
-    };
+    let mut bus: Box<dyn Bus> = Box::new(NoBus);
     let scanner = manager.clone();
     std::thread::spawn(move || loop {
         let m = scanner.clone();
