@@ -5,6 +5,7 @@ mod device;
 mod manager;
 mod model;
 mod session;
+mod sim;
 mod spec;
 
 use std::sync::Arc;
@@ -31,7 +32,11 @@ fn plugin(manager: Arc<Manager>) -> Plugin {
 fn main() {
     let manager = Arc::new(Manager::default());
     // The USB bus comes with the real device module; until then nothing is found.
-    let mut bus: Box<dyn Bus> = Box::new(NoBus);
+    // `SD_DEVICES_SIM=1` swaps in the simulated deck (a local web page), for development.
+    let mut bus: Box<dyn Bus> = match sim::port_from_env().and_then(sim::start) {
+        Some(sim) => Box::new(sim),
+        None => Box::new(NoBus),
+    };
     let scanner = manager.clone();
     std::thread::spawn(move || loop {
         let m = scanner.clone();
