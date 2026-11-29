@@ -35,6 +35,16 @@ pub fn key_reports(key: u8, jpeg: &[u8]) -> Vec<Vec<u8>> {
     })
 }
 
+/// The whole screen's image: header `[2, 0x08, 0, done, size u16, chunk index u16]` + data.
+pub fn screen_reports(jpeg: &[u8]) -> Vec<Vec<u8>> {
+    chunked(jpeg, OUT_LEN - 8, |done, size, idx| {
+        let mut h = vec![0x02, 0x08, 0, done];
+        h.extend((size as u16).to_le_bytes());
+        h.extend(idx.to_le_bytes());
+        h
+    })
+}
+
 /// An image on a rectangle of the window (strip): `[2, 0x0C, x, y, w, h (u16 each), done, chunk index u16, size u16, 0]` + data.
 pub fn window_reports(x: u16, y: u16, w: u16, h: u16, jpeg: &[u8]) -> Vec<Vec<u8>> {
     chunked(jpeg, OUT_LEN - 16, |done, size, idx| {
@@ -173,6 +183,10 @@ impl Device for UsbDeck {
         self.write(window_reports((index as u32 * w) as u16, 0, w as u16, h as u16, jpeg))
     }
 
+    fn set_screen(&mut self, jpeg: &[u8]) -> Result<(), Gone> {
+        self.write(screen_reports(jpeg))
+    }
+
     fn set_brightness(&mut self, percent: u8) -> Result<(), Gone> {
         self.dev.send_feature_report(&brightness_report(percent)).map_err(|_| Gone)
     }
@@ -240,6 +254,16 @@ mod tests {
         assert_eq!(r.iter().map(|x| u16::from_le_bytes([x[6], x[7]])).collect::<Vec<_>>(), [0, 1, 2]);
         assert_eq!(rebuild(&r, 8, 4), jpeg);
         assert_eq!(key_reports(0, &[1, 2, 3]).len(), 1);
+    }
+
+    #[test]
+    fn a_screen_image_is_cut_like_a_key_image_with_its_own_command() {
+        let jpeg = vec![9u8; 2100];
+        let r = screen_reports(&jpeg);
+        assert_eq!(r.len(), 3);
+        assert!(r.iter().all(|x| x.len() == 1024 && x[0] == 0x02 && x[1] == 0x08));
+        assert_eq!(r.iter().map(|x| x[3]).collect::<Vec<_>>(), [0, 0, 1]);
+        assert_eq!(rebuild(&r, 8, 4), jpeg);
     }
 
     #[test]

@@ -27,6 +27,8 @@ pub trait Device: Send {
     fn set_key(&mut self, index: usize, jpeg: &[u8]) -> Result<(), Gone>;
     /// Show a JPEG on the strip section above dial `index`.
     fn set_section(&mut self, index: usize, jpeg: &[u8]) -> Result<(), Gone>;
+    /// Show a JPEG on the whole screen (the background; the keys and sections are drawn after it).
+    fn set_screen(&mut self, jpeg: &[u8]) -> Result<(), Gone>;
     fn set_brightness(&mut self, percent: u8) -> Result<(), Gone>;
     /// The next input, waiting up to `timeout`; None = nothing happened.
     fn next_input(&mut self, timeout: std::time::Duration) -> Result<Option<Input>, Gone>;
@@ -44,6 +46,7 @@ pub mod fake {
         pub inputs: VecDeque<Input>,
         pub keys: Vec<Option<Vec<u8>>>,
         pub sections: Vec<Option<Vec<u8>>>,
+        pub screen: Option<Vec<u8>>,
         pub brightness: Option<u8>,
         pub unplugged: bool,
     }
@@ -72,6 +75,13 @@ pub mod fake {
                 return Err(Gone);
             }
             self.sections.get_mut(index).map(|k| *k = Some(jpeg.to_vec())).ok_or(Gone)
+        }
+        fn set_screen(&mut self, jpeg: &[u8]) -> Result<(), Gone> {
+            if self.unplugged {
+                return Err(Gone);
+            }
+            self.screen = Some(jpeg.to_vec());
+            Ok(())
         }
         fn set_brightness(&mut self, percent: u8) -> Result<(), Gone> {
             self.brightness = Some(percent);

@@ -63,6 +63,17 @@ pub enum Draw {
     Key { index: usize, image: render::RgbaImage },
     /// The strip section above dial `index`.
     Section { index: usize, image: render::RgbaImage },
+    /// The whole screen (the background, with the strip's on it): sent before the keys and sections.
+    Screen { image: render::RgbaImage },
+}
+
+/// `img` scaled up or down to cover `w x h`, centred, the overflow cut.
+fn cover(img: &render::RgbaImage, w: u32, h: u32) -> render::RgbaImage {
+    use render::image::imageops;
+    let scale = (w as f32 / img.width() as f32).max(h as f32 / img.height() as f32);
+    let (tw, th) = (((img.width() as f32 * scale).round() as u32).max(w), ((img.height() as f32 * scale).round() as u32).max(h));
+    let big = imageops::resize(img, tw, th, imageops::FilterType::Triangle);
+    imageops::crop_imm(&big, (tw - w) / 2, (th - h) / 2, w, h).to_image()
 }
 
 /// One device's deck.
@@ -74,6 +85,11 @@ pub struct Deck<'f> {
     spec: Spec,
     look: Look,
     font: Option<render::FontRef<'f>>,
+    /// The backgrounds the host gave (cut to the screen's and the strip's size) and the screen they
+    /// make together, that every key and section is drawn on.
+    bg_full: Option<render::RgbaImage>,
+    bg_strip: Option<render::RgbaImage>,
+    screen: Option<render::RgbaImage>,
 }
 
 /// What the plugin should do about an event.
@@ -88,14 +104,15 @@ pub enum Applied {
 
 impl<'f> Deck<'f> {
     pub fn new(spec: Spec, look: Look, font: Option<render::FontRef<'f>>) -> Self {
-        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font }
+        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None }
     }
 
     /// `assets` event: images the tiles name.
     pub fn add_assets(&mut self, assets: &[(String, Vec<u8>)]) {
         for (id, bytes) in assets {
-            if let Ok(img) = render::decode_png(bytes) {
-                self.images.insert(id.clone(), img);
+            // PNG (icons) or JPEG (backgrounds).
+            if let Ok(img) = render::image::load_from_memory(bytes) {
+                self.images.insert(id.clone(), img.to_rgba8());
             }
         }
     }
@@ -122,6 +139,7 @@ impl<'f> Deck<'f> {
                 self.rev = payload["rev"].as_u64().unwrap_or(self.rev);
                 list().iter().filter_map(Tile::from_json).collect()
             }
+            "background" => return self.set_backgrounds(payload),
             _ => return (Applied::Nothing, Vec::new()),
         };
         // Only tiles this model has (a view made for a bigger layout is cut to it).
@@ -131,6 +149,43 @@ impl<'f> Deck<'f> {
             self.tiles.insert(t.id.clone(), t);
         }
         (Applied::Draw(draws.len()), draws)
+    }
+
+    /// `background` event: `{ full: { id } | null, strip: { id } | null }`, the images already added
+    /// as assets. Scales them to the screen and the strip, makes the screen they form, and redraws
+    /// everything on it (the screen first).
+    fn set_backgrounds(&mut self, payload: &Value) -> (Applied, Vec<Draw>) {
+        let get = |k: &str| payload[k]["id"].as_str().and_then(|id| self.images.get(id)).cloned();
+        let (full, strip) = (get("full"), get("strip"));
+        let before = self.screen.is_some();
+        let Some(strip_rect) = self.spec.strip_rect().filter(|_| self.spec.screen_px.0 > 0) else { return (Applied::Nothing, Vec::new()) };
+        let (sw, sh) = self.spec.screen_px;
+        self.bg_full = full.map(|i| cover(&i, sw, sh));
+        self.bg_strip = strip.map(|i| cover(&i, strip_rect.2, strip_rect.3));
+        self.screen = if self.bg_full.is_some() || self.bg_strip.is_some() {
+            let mut s = self.bg_full.clone().unwrap_or_else(|| render::image::ImageBuffer::from_pixel(sw, sh, render::image::Rgba(self.look.empty)));
+            if let Some(b) = &self.bg_strip {
+                render::image::imageops::replace(&mut s, b, i64::from(strip_rect.0), i64::from(strip_rect.1));
+            }
+            Some(s)
+        } else {
+            None
+        };
+        if !before && self.screen.is_none() {
+            return (Applied::Nothing, Vec::new());
+        }
+        // No background any more: the screen goes back to black.
+        let screen = self.screen.clone().unwrap_or_else(|| render::image::ImageBuffer::from_pixel(sw, sh, render::image::Rgba(self.look.empty)));
+        let mut draws = vec![Draw::Screen { image: screen }];
+        draws.extend(self.tiles.values().filter_map(|t| self.draw(t)));
+        (Applied::Draw(draws.len()), draws)
+    }
+
+    /// The part of the screen under `rect`, to draw on.
+    fn under(&self, rect: Option<crate::spec::Rect>) -> Option<render::RgbaImage> {
+        let (x, y, w, h) = rect?;
+        let s = self.screen.as_ref()?;
+        Some(render::image::imageops::crop_imm(s, x, y, w, h).to_image())
     }
 
     fn fits(&self, t: &Tile) -> bool {
@@ -157,12 +212,15 @@ impl<'f> Deck<'f> {
         match t.region.as_str() {
             "keys" if t.col < self.spec.key_cols && t.row < self.spec.key_rows => {
                 let art = KeyArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, empty: t.kind == "empty", error: t.error, active: false };
-                Some(Draw::Key { index: t.row * self.spec.key_cols + t.col, image: render::render_key(&art, self.spec.key_px, &self.look, self.font.as_ref()) })
+                let index = t.row * self.spec.key_cols + t.col;
+                let base = self.under(self.spec.key_rect(index));
+                Some(Draw::Key { index, image: render::render_key_on(&art, self.spec.key_px, &self.look, self.font.as_ref(), base.as_ref()) })
             }
             "dials" if t.col < self.spec.dials => {
                 let art = DialArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, value: t.value, position: t.position, error: t.error };
                 let (w, h) = self.spec.section_px;
-                Some(Draw::Section { index: t.col, image: render::render_dial(&art, w, h, &self.look, self.font.as_ref()) })
+                let base = self.under(self.spec.section_rect(t.col));
+                Some(Draw::Section { index: t.col, image: render::render_dial_on(&art, w, h, &self.look, self.font.as_ref(), base.as_ref()) })
             }
             _ => None,
         }
@@ -277,6 +335,38 @@ mod tests {
     }
 
     #[test]
+    fn a_background_is_cut_to_the_screen_and_every_key_and_section_is_drawn_on_it() {
+        use render::image::{ImageBuffer, ImageFormat, Rgba};
+        let jpeg = |c: [u8; 4], w: u32, h: u32| {
+            let mut out = std::io::Cursor::new(Vec::new());
+            render::image::DynamicImage::ImageRgba8(ImageBuffer::from_pixel(w, h, Rgba(c))).to_rgb8().write_to(&mut out, ImageFormat::Jpeg).unwrap();
+            out.into_inner()
+        };
+        let mut d = deck();
+        d.apply("deck-view", &view(1, vec![tile("k1", "keys", 1, 0, "empty"), tile("s0", "dials", 0, 0, "dial_slot")]));
+        // A big picture for the screen (it is cut down to 800 x 480) and another for the strip only.
+        d.add_assets(&[("full".into(), jpeg([20, 120, 220, 255], 1600, 960)), ("strip".into(), jpeg([200, 40, 40, 255], 400, 50))]);
+        let (applied, draws) = d.apply("background", &json!({ "full": { "id": "full" }, "strip": { "id": "strip" } }));
+        assert_eq!(applied, Applied::Draw(3));
+        let Draw::Screen { image } = &draws[0] else { panic!("the screen goes first") };
+        assert_eq!(image.dimensions(), (800, 480));
+        let near = |p: [u8; 4], c: [u8; 3]| (0..3).all(|i| (i32::from(p[i]) - i32::from(c[i])).abs() < 12);
+        assert!(near(image.get_pixel(400, 100).0, [20, 120, 220]), "the screen background above the strip");
+        assert!(near(image.get_pixel(400, 430).0, [200, 40, 40]), "the strip's own background in the strip");
+        // An empty key is the background under it; a section shows the strip's.
+        let key = draws.iter().find_map(|x| if let Draw::Key { index: 1, image } = x { Some(image) } else { None }).unwrap();
+        assert!(near(key.get_pixel(60, 60).0, [20, 120, 220]));
+        let sec = draws.iter().find_map(|x| if let Draw::Section { index: 0, image } = x { Some(image) } else { None }).unwrap();
+        assert!(near(sec.get_pixel(5, 5).0, [200, 40, 40]));
+        // Taking the backgrounds away: black again, redrawn.
+        let (_, draws) = d.apply("background", &json!({ "full": null, "strip": null }));
+        let Draw::Screen { image } = &draws[0] else { panic!() };
+        assert_eq!(image.get_pixel(400, 100).0, [0, 0, 0, 255]);
+        // Nothing to take away: nothing happens.
+        assert_eq!(d.apply("background", &json!({ "full": null, "strip": null })).0, Applied::Nothing);
+    }
+
+    #[test]
     fn an_image_that_arrives_after_its_view_redraws_the_tiles_that_wait_for_it() {
         let mut d = deck();
         let mut t = tile("k0", "keys", 0, 0, "button");
@@ -359,7 +449,7 @@ mod tests {
         let (_, b) = without.apply("deck-view", &v);
         assert_ne!(a, b, "the title is drawn");
         // A model with 3 × 2 keys and no dials: key 3 is the second row's first, there are no dials.
-        let small = Spec { model: "small", key_cols: 3, key_rows: 2, dials: 0, key_px: 72, section_px: (0, 0) };
+        let small = Spec { model: "small", key_cols: 3, key_rows: 2, dials: 0, key_px: 72, section_px: (0, 0), screen_px: (0, 0) };
         let mut d = Deck::new(small, Look::dark(), None);
         let (_, draws) = d.apply("deck-view", &view(1, vec![tile("k", "keys", 0, 1, "button"), tile("x", "keys", 3, 0, "button"), tile("s", "dials", 0, 0, "dial_slot")]));
         assert_eq!(draws.len(), 1);

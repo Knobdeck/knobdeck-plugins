@@ -120,6 +120,7 @@ impl<'f> Session<'f> {
             match d {
                 Draw::Key { index, image } => dev.set_key(index, &render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
                 Draw::Section { index, image } => dev.set_section(index, &render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
+                Draw::Screen { image } => dev.set_screen(&render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
             }
         }
         Ok(())
