@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step).
+
 ## 1.3.2
 
 - The Now Playing tile no longer overrides the icon you chose with a built-in music or pause icon.

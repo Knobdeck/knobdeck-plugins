@@ -193,7 +193,7 @@ fn main() {
                 .live(POLL, |_| Ok(Visual::new().state(if ytmd::like_status(&state()?) == 0 { "disliked" } else { "none" })))
                 .on_press(|_| command("toggleDislike", None)),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("volume", "Volume", 0.0, 100.0)
                 .icon("volume-2")
                 .unit("%")
@@ -210,7 +210,8 @@ fn main() {
                     ctx.fan_out(target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::toggle("mute", "Mute")
                 .icon("volume-2")

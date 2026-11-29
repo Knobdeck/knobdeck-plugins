@@ -1,3 +1,9 @@
+# Changelog
+
+## 1.5.0
+
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step).
+
 ## 1.4.0
 
 - Split Recording: splits the running recording into a new file (`SplitRecordFile`; OBS 30.2 or

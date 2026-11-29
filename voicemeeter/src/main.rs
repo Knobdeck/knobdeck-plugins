@@ -108,6 +108,17 @@ mod app {
             })
     }
 
+    /// A dial press on a gain: flip the strip's or bus's mute, as the mute toggle does.
+    fn toggle_mute(kind: &'static str) -> impl Fn(&Ctx) -> Result + Send + Sync + 'static {
+        move |ctx| {
+            let p = param(target(kind, &ctx.input_str(kind))?, "Mute");
+            let on = remote::get(&p)? == 0.0;
+            remote::set(&p, if on { 1.0 } else { 0.0 })?;
+            ctx.runtime().notify_matching(&format!("{kind}-mute"), &json!({ kind: ctx.inputs[kind].clone() }), on_label(on));
+            Ok(())
+        }
+    }
+
     /// Gain fader in dB for a strip or a bus.
     fn gain(kind: &'static str, label: &str) -> Action {
         Action::slider(&format!("{kind}-gain"), label, layout::GAIN_MIN, layout::GAIN_MAX)
@@ -158,9 +169,9 @@ mod app {
                 Ok(Value::Array(ed.outputs_names().into_iter().map(|o| json!({"value": o, "label": o})).collect()))
             })
             .action(mute("strip", "Strip Mute"))
-            .action(gain("strip", "Strip Gain"))
+            .slider_and_dial(gain("strip", "Strip Gain"), |d| d.on_press(toggle_mute("strip")))
             .action(mute("bus", "Bus Mute"))
-            .action(gain("bus", "Bus Gain"))
+            .slider_and_dial(gain("bus", "Bus Gain"), |d| d.on_press(toggle_mute("bus")))
             .action(
                 Action::toggle("route", "Strip Routing")
                     .icon("route")

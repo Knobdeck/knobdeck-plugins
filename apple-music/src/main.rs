@@ -206,7 +206,7 @@ mod app {
                         Ok(())
                     }),
             )
-            .action(
+            .slider_and_dial(
                 Action::slider("volume", "Music Volume", 0.0, 100.0)
                     .icon("volume-2")
                     .unit("%")
@@ -225,6 +225,7 @@ mod app {
                         ctx.set_state(v);
                         Ok(())
                     }),
+                |d| d,
             )
             .action(
                 Action::button("play-playlist", "Play Playlist")

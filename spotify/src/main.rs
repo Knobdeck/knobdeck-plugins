@@ -157,7 +157,7 @@ fn main() {
                     Ok(())
                 }),
         )
-        .action(
+        .slider_and_dial(
             Action::slider("volume", "Spotify Volume", 0.0, 100.0)
                 .icon("volume-2")
                 .unit("%")
@@ -177,7 +177,8 @@ fn main() {
                     ctx.fan_out(target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         .action(
             Action::button("device", "Play On Device")
                 .icon("monitor-speaker")

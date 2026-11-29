@@ -666,7 +666,7 @@ fn main() {
                 }),
         )
         // 10b. Output volume slider
-        .action(
+        .slider_and_dial(
             Action::slider("output-volume", "Output Volume", 0.0, 200.0)
                 .icon("volume-2")
                 .unit("%")
@@ -686,7 +686,8 @@ fn main() {
                     ctx.fan_out(num(clamped));
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         // 11. User volume
         .action(
             Action::button("user-volume-control", "User Volume")

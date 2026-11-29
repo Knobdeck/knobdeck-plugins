@@ -276,7 +276,7 @@ fn main() {
         .action(hold_repeat("hold-previous-tab", "Hold Previous Tab", "notebook-tabs", ("Idle", "chevron-left"), ("Cycling", "chevrons-left"), |i| call(i, "previous-tab", json!({})).map(|_| ())))
         .action(hold_repeat("hold-zoom-in", "Hold Zoom In", "zoom-in", ("Idle", "zoom-in"), ("Zooming", "zoom-in"), |i| call(i, "zoom-by", json!({"percent": ZOOM_TICK})).map(|_| ())))
         .action(hold_repeat("hold-zoom-out", "Hold Zoom Out", "zoom-in", ("Idle", "zoom-out"), ("Zooming", "zoom-out"), |i| call(i, "zoom-by", json!({"percent": -ZOOM_TICK})).map(|_| ())))
-        .action(
+        .slider_and_dial(
             Action::slider("page-zoom", "Page Zoom", 25.0, 300.0)
                 .icon("zoom-in")
                 .step(5.0)
@@ -297,7 +297,13 @@ fn main() {
                     }
                     Ok(())
                 }),
-        )
+                |d| d.on_press(|ctx| {
+                    if let Some(percent) = zoom_percent(&call(&ctx.inputs, "zoom-set", json!({"percent": 100}))?) {
+                        ctx.set_state(percent.clamp(25, 300));
+                    }
+                    Ok(())
+                }),
+            )
         .action(link_wheel("bookmarks-wheel", "Bookmarks", "bookmark", "bookmarks", "bookmark", "bookmark", "No {} bookmarks were found"))
         .action(link_wheel("history-wheel", "Recent History", "history", "history", "history", "history", "No recent {} history items were found"))
         .query("connected_browser", |_ctx| {

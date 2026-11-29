@@ -640,7 +640,7 @@ fn main() {
         // 20. Preview scene (Studio Mode)
         .action(select_button("preview-scene", "Preview Scene", "monitor-play", "scene", "get-scenes", "No scene selected", "SetCurrentPreviewScene", "sceneName"))
         // 21. Source volume (dial / slider), kept in sync with OBS's mixer
-        .action(
+        .slider_and_dial(
             Action::slider("source-volume", "Source Volume", 0.0, 100.0)
                 .icon("volume-2")
                 .unit("%")
@@ -665,7 +665,8 @@ fn main() {
                     ctx.fan_out_by(&["source"], target);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         // 22. Stats on the key (press opens nothing; it is a display)
         .action(
             Action::button("stats", "OBS Stats")

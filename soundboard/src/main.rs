@@ -128,7 +128,7 @@ fn main() {
             engine::stop_all();
             Ok(())
         }))
-        .action(
+        .slider_and_dial(
             Action::slider("master-volume", "Soundboard Volume", 0.0, 100.0)
                 .icon("volume-2")
                 .unit("%")
@@ -148,7 +148,8 @@ fn main() {
                     ctx.fan_out(next);
                     Ok(())
                 }),
-        )
+                |d| d,
+            )
         // Soundpad's own remote control (Windows; Soundpad has no macOS or Linux build).
         .action(
             Action::button("soundpad-play", "Soundpad: Play Sound")

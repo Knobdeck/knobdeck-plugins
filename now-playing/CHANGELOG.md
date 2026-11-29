@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- Dial counterpart for each slider (for hardware dials: turn left / right changes the value by the step, a press plays or pauses).
+
 ## 1.1.1
 
 - The tile shows the cover when there is one and otherwise your own icon for the action, not a built-in disc or pause icon.

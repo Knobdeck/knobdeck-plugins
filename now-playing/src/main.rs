@@ -182,7 +182,7 @@ fn main() {
         )
         .action(Action::button("next", "Next Track").icon("skip-forward").inputs(vec![player_input()]).on_press(|ctx| control(ctx, Cmd::Next)))
         .action(Action::button("previous", "Previous Track").icon("skip-back").inputs(vec![player_input()]).on_press(|ctx| control(ctx, Cmd::Previous)))
-        .action(
+        .slider_and_dial(
             Action::slider("position", "Position", 0.0, 100.0)
                 .icon("fast-forward")
                 .unit("%")
@@ -207,7 +207,8 @@ fn main() {
                     let target = target.clamp(0.0, s.length.unwrap_or(f64::MAX));
                     media::control(&s.id, Cmd::Seek(target - pos))
                 }),
-        )
+                |d| d.on_press(|ctx| media::control(&session(&ctx.inputs)?.id, Cmd::PlayPause)),
+            )
         .action(
             Action::wheel("players-wheel", "Players Wheel")
                 .icon("disc-3")
