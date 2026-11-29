@@ -151,6 +151,10 @@ fn serve(mut stream: TcpStream, st: &Shared) -> std::io::Result<()> {
     let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
     let (code, ctype, body): (&str, &str, Vec<u8>) = match (method, parts.as_slice()) {
         ("GET", [""]) => ("200 OK", "text/html; charset=utf-8", PAGE.as_bytes().to_vec()),
+        ("GET", ["canvas"]) => {
+            let spec = st.lock().unwrap().spec;
+            ("200 OK", "text/html; charset=utf-8", crate::canvas::html(&spec).into_bytes())
+        }
         ("GET", ["state"]) => {
             let s = st.lock().unwrap();
             let j = serde_json::json!({
@@ -203,51 +207,49 @@ fn serve(mut stream: TcpStream, st: &Shared) -> std::io::Result<()> {
 
 const PAGE: &str = r##"<!doctype html><meta charset="utf-8"><title>sd-devices simulator</title>
 <style>
-body{background:#16181c;color:#cfd3da;font:14px system-ui;margin:24px}
-#deck{display:inline-block;background:#0c0d10;border-radius:18px;padding:22px;border:1px solid #2a2d33}
-#keys{display:grid;gap:12px}
-.key{background:#000 center/cover;border-radius:10px;border:1px solid #2a2d33;cursor:pointer;user-select:none}
-.key:active{outline:2px solid #6aa0ff}
-#strip{display:grid;margin-top:14px;border-radius:8px;overflow:hidden;border:1px solid #2a2d33}
-.sec{background:#000 center/cover;cursor:pointer}
-#dials{display:grid;margin-top:12px}
-.dial{display:flex;flex-direction:column;align-items:center;gap:6px}
-.knob{width:62px;height:62px;border-radius:50%;background:#23262c;border:2px solid #3a3e46;cursor:pointer;touch-action:none}
-.knob:active{border-color:#6aa0ff}
-.row button{margin:0 3px}
-#bar{margin-bottom:12px;display:flex;gap:14px;align-items:center}
+body{background:#16181c;color:#cfd3da;font:14px system-ui;margin:0;display:flex;flex-direction:column;align-items:center;gap:14px;padding:18px;user-select:none}
+#bar{display:flex;gap:14px;align-items:center}
+#mock{--u:1.2px}
+[data-region=keys]{background-size:cover;background-position:center;cursor:pointer}
+[data-region=keys]:active{outline:2px solid #6aa0ff}
+[data-region=dials]{background-size:cover;background-position:center;cursor:pointer}
+[data-knob]{cursor:pointer;touch-action:none}
+[data-knob]:active{outline:2px solid #6aa0ff}
+#dialbtns{display:flex;gap:14px}
+.d{display:flex;gap:4px;align-items:center}
+button{background:#2a2d33;color:#cfd3da;border:1px solid #3a3e46;border-radius:6px;padding:3px 9px;cursor:pointer}
 </style>
 <div id="bar"><b id="model"></b><span id="status"></span><button id="plug"></button><span id="bright"></span></div>
-<div id="deck"><div id="keys"></div><div id="strip"></div><div id="dials"></div></div>
-<p style="max-width:520px;opacity:.7">Keys: press and hold with the mouse. Strip: click a section (= that dial's press). Dials: scroll over the knob, use the arrows, or click it to press.</p>
+<div id="mock"></div>
+<div id="dialbtns"></div>
+<p style="max-width:560px;opacity:.7;text-align:center">The same drawing the editor shows. Keys: press and hold. Strip section: click (= that dial's press). Knob: click to press, scroll to turn, or use the arrows.</p>
 <script>
 const $=id=>document.getElementById(id);let cfg=null,last=-1;
 const post=u=>fetch(u,{method:'POST'});
-function build(s){
+async function build(s){
   cfg=s;$('model').textContent=s.model;
-  const k=$('keys');k.innerHTML='';k.style.gridTemplateColumns=`repeat(${s.cols},${s.key_px*.8}px)`;k.style.gridAutoRows=s.key_px*.8+'px';
-  for(let i=0;i<s.cols*s.rows;i++){const d=document.createElement('div');d.className='key';d.id='k'+i;
-    d.onmousedown=()=>post('/in/keydown/'+i);d.onmouseup=d.onmouseleave=e=>{if(d.dataset.down){post('/in/keyup/'+i);delete d.dataset.down}};
-    d.addEventListener('mousedown',()=>d.dataset.down=1);k.appendChild(d)}
-  const w=s.section_px[0]*.8,h=s.section_px[1]*.8,cols=`repeat(${s.dials},${w}px)`;
-  const st=$('strip'),dl=$('dials');st.innerHTML='';dl.innerHTML='';st.style.display=s.dials?'grid':'none';
-  st.style.gridTemplateColumns=cols;st.style.gridAutoRows=h+'px';dl.style.gridTemplateColumns=cols;
-  for(let i=0;i<s.dials;i++){const e=document.createElement('div');e.className='sec';e.id='s'+i;e.onclick=()=>post('/in/tap/'+i);st.appendChild(e);
-    const c=document.createElement('div');c.className='dial';
-    c.innerHTML=`<div class="knob" title="scroll to turn, click to press"></div><div class="row"><button>◀</button><button>▶</button></div>`;
-    const kn=c.querySelector('.knob');kn.onclick=()=>post('/in/press/'+i);
-    kn.onwheel=ev=>{ev.preventDefault();post(`/in/turn/${i}/${ev.deltaY<0?1:-1}`)};
-    const [l,r]=c.querySelectorAll('button');l.onclick=()=>post(`/in/turn/${i}/-1`);r.onclick=()=>post(`/in/turn/${i}/1`);
-    dl.appendChild(c)}
+  const m=$('mock');m.innerHTML=await (await fetch('/canvas')).text();
+  const root=m.firstElementChild,w=+root.dataset.w,h=+root.dataset.h;
+  const fit=()=>m.style.setProperty('--u',Math.max(.3,Math.min((innerWidth-40)/w,(innerHeight-170)/h))+'px');fit();addEventListener('resize',fit);
+  m.querySelectorAll('[data-region=keys]').forEach(el=>{const i=+el.dataset.index;
+    el.onmousedown=()=>{el.dataset.down=1;post('/in/keydown/'+i)};
+    el.onmouseup=el.onmouseleave=()=>{if(el.dataset.down){delete el.dataset.down;post('/in/keyup/'+i)}}});
+  m.querySelectorAll('[data-region=dials]').forEach(el=>{const i=+el.dataset.index;el.onclick=()=>post('/in/tap/'+i)});
+  const row=$('dialbtns');row.innerHTML='';
+  m.querySelectorAll('[data-knob]').forEach(el=>{const i=+el.dataset.knob;
+    el.onclick=()=>post('/in/press/'+i);
+    el.onwheel=ev=>{ev.preventDefault();post(`/in/turn/${i}/${ev.deltaY<0?1:-1}`)};
+    const d=document.createElement('div');d.className='d';d.innerHTML=`<button>◀</button><span>dial ${i+1}</span><button>▶</button>`;
+    const [l,r]=d.querySelectorAll('button');l.onclick=()=>post(`/in/turn/${i}/-1`);r.onclick=()=>post(`/in/turn/${i}/1`);row.appendChild(d)});
 }
 async function tick(){
   try{const s=await (await fetch('/state')).json();
-    if(!cfg)build(s);
+    if(!cfg)await build(s);
     $('status').textContent=s.plugged?'plugged in':'unplugged';$('plug').textContent=s.plugged?'Unplug':'Plug in';
     $('plug').onclick=()=>post('/plug/'+(s.plugged?0:1));$('bright').textContent='brightness '+s.brightness+'%';
     if(s.v!==last){last=s.v;
-      s.keys.forEach((on,i)=>{$('k'+i).style.backgroundImage=on?`url(/key/${i}?v=${s.v})`:'none'});
-      s.sections.forEach((on,i)=>{$('s'+i).style.backgroundImage=on?`url(/section/${i}?v=${s.v})`:'none'})}
+      s.keys.forEach((on,i)=>{const el=document.querySelector(`[data-region=keys][data-index="${i}"]`);if(el)el.style.backgroundImage=on?`url(/key/${i}?v=${s.v})`:'none'});
+      s.sections.forEach((on,i)=>{const el=document.querySelector(`[data-region=dials][data-index="${i}"]`);if(el)el.style.backgroundImage=on?`url(/section/${i}?v=${s.v})`:'none'})}
   }catch(e){$('status').textContent='plugin not reachable'}
   setTimeout(tick,250)}
 tick();
@@ -279,6 +281,7 @@ mod tests {
         dev.set_key(1, &[0xff, 0xd8, 1, 2]).unwrap();
         let state = String::from_utf8_lossy(&http(port, "GET /state")).into_owned();
         assert!(state.contains("\"model\":\"Stream Deck +\"") && state.contains("[false,true,"));
+        assert!(String::from_utf8_lossy(&http(port, "GET /canvas")).contains("data-knob=\"3\""));
         assert!(http(port, "GET /key/1").ends_with(&[0xff, 0xd8, 1, 2]));
         assert!(String::from_utf8_lossy(&http(port, "GET /key/0")).starts_with("HTTP/1.1 404"));
         http(port, "POST /in/turn/2/-1");
