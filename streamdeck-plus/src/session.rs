@@ -12,6 +12,14 @@ use crate::model::{Applied, Deck, Draw, Sizes};
 /// KnobDeck, as far as a device needs it.
 pub trait Host {
     fn command(&self, device_id: &str, cmd: &str, params: Value) -> Result<Value, String>;
+    /// A device is plugged in.
+    fn attach(&self, _device_id: &str, _label: &str, _model: &str) -> Result<(), String> {
+        Ok(())
+    }
+    /// A device is gone.
+    fn detach(&self, _device_id: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// The real host: the SDK's `device_command`.
@@ -20,6 +28,16 @@ pub struct SdkHost;
 impl Host for SdkHost {
     fn command(&self, device_id: &str, cmd: &str, params: Value) -> Result<Value, String> {
         knobdeck_sdk::device_command(device_id, cmd, params).map_err(|e| e.message().to_string())
+    }
+
+    fn attach(&self, device_id: &str, label: &str, model: &str) -> Result<(), String> {
+        use knobdeck_sdk::protocol::device::DeviceAttach;
+        knobdeck_sdk::device_attach(&DeviceAttach { device_id: device_id.to_owned(), layout: crate::LAYOUT.to_owned(), label: Some(label.to_owned()), model: Some(model.to_owned()) })
+            .map_err(|e| e.message().to_string())
+    }
+
+    fn detach(&self, device_id: &str) -> Result<(), String> {
+        knobdeck_sdk::device_detach(device_id).map_err(|e| e.message().to_string())
     }
 }
 
