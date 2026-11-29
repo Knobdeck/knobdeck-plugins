@@ -73,7 +73,9 @@ impl<'f> Session<'f> {
             let b64 = base64::engine::general_purpose::STANDARD;
             let assets: Vec<(String, Vec<u8>)> = ev.assets.iter().filter_map(|a| Some((a.id.clone(), b64.decode(&a.data).ok()?))).collect();
             self.deck.add_assets(&assets);
-            return Ok(());
+            // A view drawn before its images came shows them now.
+            let ids: Vec<String> = assets.into_iter().map(|(id, _)| id).collect();
+            return self.write(self.deck.redraw_for(&ids), dev);
         }
         // Images that came with the event itself.
         if !ev.assets.is_empty() {
@@ -86,15 +88,21 @@ impl<'f> Session<'f> {
 
     fn show(&mut self, event: &str, payload: &Value, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
         let (applied, draws) = self.deck.apply(event, payload);
+        self.write(draws, dev)?;
+        if applied == Applied::Resync {
+            self.deck.forget_view();
+            return self.open(host, dev);
+        }
+        Ok(())
+    }
+
+    /// Send the bitmaps to the device (JPEG, as it takes them).
+    fn write(&self, draws: Vec<Draw>, dev: &mut dyn Device) -> Result<(), Gone> {
         for d in draws {
             match d {
                 Draw::Key { index, image } => dev.set_key(index, &render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
                 Draw::Section { index, image } => dev.set_section(index, &render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
             }
-        }
-        if applied == Applied::Resync {
-            self.deck.forget_view();
-            return self.open(host, dev);
         }
         Ok(())
     }

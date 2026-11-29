@@ -96,6 +96,12 @@ impl<'f> Deck<'f> {
         }
     }
 
+    /// Redraw the tiles whose icon is one of `ids`: images can arrive after the view that names
+    /// them was drawn (the host sends them first, but the device is busy opening its view).
+    pub fn redraw_for(&self, ids: &[String]) -> Vec<Draw> {
+        self.tiles.values().filter(|t| t.icon.as_ref().is_some_and(|(id, _, _)| ids.contains(id))).filter_map(|t| self.draw(t)).collect()
+    }
+
     /// `deck-view` (the whole view) or `deck-tiles` (what changed). Returns what to draw.
     pub fn apply(&mut self, event: &str, payload: &Value) -> (Applied, Vec<Draw>) {
         let list = || payload["tiles"].as_array().map(Vec::as_slice).unwrap_or(&[]);
@@ -134,7 +140,10 @@ impl<'f> Deck<'f> {
     /// The icon of a tile: its first frame (frames sit side by side in the image).
     fn icon_of(&self, t: &Tile) -> Option<render::RgbaImage> {
         let (id, w, h) = t.icon.as_ref()?;
-        let atlas = self.images.get(id)?;
+        let Some(atlas) = self.images.get(id) else {
+            knobdeck_sdk::log(format!("tile {}: its icon image {id} has not arrived", t.id));
+            return None;
+        };
         let (w, h) = ((*w).min(atlas.width()).max(1), (*h).min(atlas.height()).max(1));
         Some(render::image::imageops::crop_imm(atlas, 0, 0, w, h).to_image())
     }
@@ -225,6 +234,12 @@ mod tests {
         Deck::new(MODELS[0], Look::dark(), None)
     }
 
+    fn png_with_corner(c: [u8; 4], corner: [u8; 4]) -> Vec<u8> {
+        let mut img = ImageBuffer::from_pixel(8, 8, Rgba(c));
+        img.put_pixel(0, 0, Rgba(corner));
+        render::encode_png(&img).unwrap()
+    }
+
     fn png(c: [u8; 4]) -> Vec<u8> {
         render::encode_png(&ImageBuffer::from_pixel(8, 8, Rgba(c))).unwrap()
     }
@@ -258,9 +273,26 @@ mod tests {
     }
 
     #[test]
+    fn an_image_that_arrives_after_its_view_redraws_the_tiles_that_wait_for_it() {
+        let mut d = deck();
+        let mut t = tile("k0", "keys", 0, 0, "button");
+        t["icon"] = json!({ "id": "late", "w": 8, "h": 8, "frames": 1 });
+        let (_, first) = d.apply("deck-view", &view(1, vec![t, tile("k1", "keys", 1, 0, "button")]));
+        let Draw::Key { image: before, .. } = &first[0] else { panic!() };
+        let before = before.clone();
+        d.add_assets(&[("late".into(), png_with_corner([255, 0, 0, 255], [0, 0, 255, 255]))]);
+        let again = d.redraw_for(&["late".to_owned()]);
+        assert_eq!(again.len(), 1, "only the tile that names the image");
+        let Draw::Key { index: 0, image } = &again[0] else { panic!() };
+        assert_ne!(image.as_raw(), before.as_raw());
+        assert!(d.redraw_for(&["other".to_owned()]).is_empty());
+    }
+
+    #[test]
     fn an_icon_names_an_image_that_arrives_as_an_asset() {
         let mut d = deck();
-        d.add_assets(&[("img1".into(), png([255, 0, 0, 255]))]);
+        // Two colours: a picture keeps its own colours (a one-colour glyph is re-inked).
+        d.add_assets(&[("img1".into(), png_with_corner([255, 0, 0, 255], [0, 0, 255, 255]))]);
         let mut t = tile("k0", "keys", 0, 0, "button");
         t["icon"] = json!({ "id": "img1", "w": 8, "h": 8, "frames": 1 });
         let (_, draws) = d.apply("deck-view", &view(1, vec![t]));
