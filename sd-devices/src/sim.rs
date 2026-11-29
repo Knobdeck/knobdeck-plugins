@@ -222,7 +222,7 @@ button{background:#2a2d33;color:#cfd3da;border:1px solid #3a3e46;border-radius:6
 #stage{position:absolute;left:0;top:0;transform-origin:0 0}
 #screens{position:absolute;inset:0}
 #screens img,#screens div{position:absolute;display:block}
-#screens .off{background:#050506}
+#screens .off{background:transparent}
 #mock{position:absolute;inset:0;pointer-events:none}
 #hit div{position:absolute}
 .key{cursor:pointer}.key:active{outline:3px solid #6aa0ff}
@@ -235,7 +235,7 @@ button{background:#2a2d33;color:#cfd3da;border:1px solid #3a3e46;border-radius:6
 <label><input type="checkbox" id="lmock" checked> Device mock-up</label></div>
 <div id="wrap"><div id="stage"><div id="screens"></div><img id="mock" src="/mockup.svg" alt=""><div id="hit"></div></div></div>
 <div id="dialbtns"></div>
-<p style="max-width:600px;opacity:.7;text-align:center">Layer 1 is the exact JPEGs the plugin writes to the device, at the device's pixel size and positions. Layer 2 is a mock-up body over it. Keys: press and hold. Strip: click a section (= that dial's press). Knobs: click to press, scroll to turn.</p>
+<p style="max-width:600px;opacity:.7;text-align:center">Layer 1 is the device's one 800 x 480 screen: the exact JPEGs the plugin writes (keys 120 x 120, strip sections 200 x 100) at their places on it. Layer 2 is a mock-up body over it. Keys: press and hold. Strip: click a section (= that dial's press). Knobs: click to press, scroll to turn.</p>
 <script>
 const $=id=>document.getElementById(id);let L=null,last=-1;
 const post=u=>fetch(u,{method:'POST'});
@@ -246,6 +246,7 @@ async function build(s){
   $('model').textContent=s.model;L=await (await fetch('/layout')).json();
   const st=$('stage');st.style.width=L.w+'px';st.style.height=L.h+'px';
   const scr=$('screens'),hit=$('hit');scr.innerHTML='';hit.innerHTML='';
+  const bg=document.createElement('div');bg.style.background='#000';place(bg,L.screen);scr.appendChild(bg);
   L.keys.forEach((r,i)=>{const im=document.createElement('img');im.id='k'+i;im.className='off';place(im,r);scr.appendChild(im);
     const h=document.createElement('div');h.className='key';place(h,r);
     h.onmousedown=()=>{h.dataset.d=1;post('/in/keydown/'+i)};h.onmouseup=h.onmouseleave=()=>{if(h.dataset.d){delete h.dataset.d;post('/in/keyup/'+i)}};hit.appendChild(h)});
