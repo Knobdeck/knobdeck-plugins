@@ -1,0 +1,213 @@
+//! One device's conversation with KnobDeck: its deck in, bitmaps to the device; its input in,
+//! intents to KnobDeck. The host and the device are traits, so the whole loop runs in a test.
+
+use base64::Engine as _;
+use knobdeck_sdk::protocol::device::DeviceEvent;
+use knobdeck_sdk::render::{self, FontRef, Look};
+use serde_json::{json, Value};
+
+use crate::device::{Device, Gone, Input};
+use crate::model::{Applied, Deck, Draw, Sizes};
+
+/// KnobDeck, as far as a device needs it.
+pub trait Host {
+    fn command(&self, device_id: &str, cmd: &str, params: Value) -> Result<Value, String>;
+}
+
+/// The real host: the SDK's `device_command`.
+pub struct SdkHost;
+
+impl Host for SdkHost {
+    fn command(&self, device_id: &str, cmd: &str, params: Value) -> Result<Value, String> {
+        knobdeck_sdk::device_command(device_id, cmd, params).map_err(|e| e.message().to_string())
+    }
+}
+
+/// The grid a Stream Deck + shows: 4 keys wide, 2 rows of keys and the row of dials.
+const OPEN: (u64, u64) = (4, 3);
+const JPEG_QUALITY: u8 = 90;
+
+pub struct Session<'f> {
+    pub id: String,
+    deck: Deck<'f>,
+}
+
+impl<'f> Session<'f> {
+    pub fn new(id: &str, font: Option<FontRef<'f>>) -> Self {
+        Session { id: id.to_owned(), deck: Deck::new(Sizes::default(), Look::dark(), font) }
+    }
+
+    /// Ask for the deck. The host answers with the view and then keeps the device up to date.
+    pub fn open(&mut self, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
+        match host.command(&self.id, "deck_view_open", json!({ "cols": OPEN.0, "rows": OPEN.1 })) {
+            Ok(v) => self.apply_answer(&v, host, dev),
+            Err(e) => {
+                knobdeck_sdk::log(format!("deck_view_open: {e}"));
+                Ok(())
+            }
+        }
+    }
+
+    /// An event from the host (`assets`, `deck-view`, `deck-tiles`, ...).
+    pub fn on_event(&mut self, ev: &DeviceEvent, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
+        if ev.event == "assets" {
+            let b64 = base64::engine::general_purpose::STANDARD;
+            let assets: Vec<(String, Vec<u8>)> = ev.assets.iter().filter_map(|a| Some((a.id.clone(), b64.decode(&a.data).ok()?))).collect();
+            self.deck.add_assets(&assets);
+            return Ok(());
+        }
+        // Images that came with the event itself.
+        if !ev.assets.is_empty() {
+            let b64 = base64::engine::general_purpose::STANDARD;
+            let assets: Vec<(String, Vec<u8>)> = ev.assets.iter().filter_map(|a| Some((a.id.clone(), b64.decode(&a.data).ok()?))).collect();
+            self.deck.add_assets(&assets);
+        }
+        self.show(&ev.event, &ev.payload, host, dev)
+    }
+
+    fn show(&mut self, event: &str, payload: &Value, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
+        let (applied, draws) = self.deck.apply(event, payload);
+        for d in draws {
+            match d {
+                Draw::Key { index, image } => dev.set_key(index, &render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
+                Draw::Section { index, image } => dev.set_section(index, &render::encode_jpeg(&image, JPEG_QUALITY).unwrap_or_default())?,
+            }
+        }
+        if applied == Applied::Resync {
+            self.deck.forget_view();
+            return self.open(host, dev);
+        }
+        Ok(())
+    }
+
+    /// What an intent's answer carries: the view the user is on now.
+    fn apply_answer(&mut self, answer: &Value, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
+        let view = if answer["view"].is_object() { &answer["view"] } else { answer };
+        if view["tiles"].is_array() {
+            self.show("deck-view", view, host, dev)?;
+        }
+        Ok(())
+    }
+
+    fn send(&mut self, intent: Option<Value>, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
+        let Some(intent) = intent else { return Ok(()) };
+        match host.command(&self.id, "deck_view_intent", intent) {
+            Ok(answer) => self.apply_answer(&answer, host, dev),
+            Err(e) => {
+                knobdeck_sdk::log(format!("deck_view_intent: {e}"));
+                Ok(())
+            }
+        }
+    }
+
+    /// The user did something on the device.
+    pub fn on_input(&mut self, input: Input, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
+        let intent = match input {
+            Input::KeyDown(i) => self.deck.key_down(i),
+            Input::KeyUp(i) => self.deck.key_up(i),
+            Input::DialTurn(i, t) => self.deck.dial_turn(i, t),
+            Input::DialPress(i) | Input::StripTap(i) => self.deck.dial_press(i),
+        };
+        self.send(intent, host, dev)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::fake::Fake;
+    use knobdeck_sdk::protocol::device::DeviceAsset;
+    use std::cell::RefCell;
+
+    /// A scripted KnobDeck: answers each command from a queue and records what it was asked.
+    struct Script {
+        asked: RefCell<Vec<(String, Value)>>,
+        answers: RefCell<Vec<Result<Value, String>>>,
+    }
+
+    impl Script {
+        fn new(answers: Vec<Result<Value, String>>) -> Script {
+            Script { asked: RefCell::new(vec![]), answers: RefCell::new(answers) }
+        }
+    }
+
+    impl Host for Script {
+        fn command(&self, _id: &str, cmd: &str, params: Value) -> Result<Value, String> {
+            self.asked.borrow_mut().push((cmd.to_owned(), params));
+            let mut a = self.answers.borrow_mut();
+            if a.is_empty() { Ok(Value::Null) } else { a.remove(0) }
+        }
+    }
+
+    fn tile(id: &str, region: &str, col: usize, row: usize, kind: &str) -> Value {
+        json!({ "id": id, "region": region, "col": col, "row": row, "kind": kind, "title": id })
+    }
+
+    fn view(rev: u64, tiles: Vec<Value>) -> Value {
+        json!({ "rev": rev, "tiles": tiles })
+    }
+
+    fn event(name: &str, payload: Value) -> DeviceEvent {
+        DeviceEvent { device_id: "d".into(), event: name.into(), payload, assets: vec![] }
+    }
+
+    #[test]
+    fn opening_draws_the_answer_and_a_press_runs_the_intent() {
+        let host = Script::new(vec![
+            Ok(view(1, vec![tile("k0", "keys", 0, 0, "button"), tile("s0", "dials", 0, 0, "dial_slot")])),
+            Ok(json!({ "view": view(2, vec![tile("k0", "keys", 0, 0, "button"), tile("s0", "dials", 0, 0, "dial_slot")]) })),
+        ]);
+        let mut dev = Fake::new("S1");
+        let mut s = Session::new("p:S1", None);
+        s.open(&host, &mut dev).unwrap();
+        assert_eq!(host.asked.borrow()[0], ("deck_view_open".to_owned(), json!({ "cols": 4, "rows": 3 })));
+        assert!(dev.keys[0].is_some() && dev.sections[0].is_some() && dev.keys[1].is_none());
+        assert_eq!(&dev.keys[0].as_ref().unwrap()[..2], &[0xFF, 0xD8], "a JPEG");
+
+        s.on_input(Input::KeyDown(0), &host, &mut dev).unwrap();
+        assert_eq!(host.asked.borrow()[1], ("deck_view_intent".to_owned(), json!({ "intent": "press", "tile": "k0" })));
+        s.on_input(Input::DialTurn(0, 2), &host, &mut dev).unwrap();
+        s.on_input(Input::StripTap(0), &host, &mut dev).unwrap();
+        let asked = host.asked.borrow();
+        assert_eq!(asked[2].1, json!({ "intent": "dial_turn", "tile": "s0", "ticks": 2 }));
+        assert_eq!(asked[3].1, json!({ "intent": "press", "tile": "s0" }));
+    }
+
+    #[test]
+    fn pushed_patches_redraw_only_their_keys_and_a_stale_one_reopens() {
+        let host = Script::new(vec![Ok(view(1, vec![tile("k0", "keys", 0, 0, "button"), tile("k1", "keys", 1, 0, "button")])), Ok(view(7, vec![tile("k0", "keys", 0, 0, "button")]))]);
+        let mut dev = Fake::new("S1");
+        let mut s = Session::new("p:S1", None);
+        s.open(&host, &mut dev).unwrap();
+        dev.keys = vec![None; 8];
+        s.on_event(&event("deck-tiles", json!({ "rev": 2, "base": 1, "tiles": [tile("k1", "keys", 1, 0, "toggle")] })), &host, &mut dev).unwrap();
+        assert!(dev.keys[1].is_some() && dev.keys[0].is_none());
+        // A patch made against a view this device doesn't have: the deck is asked for again.
+        s.on_event(&event("deck-tiles", json!({ "rev": 9, "base": 5, "tiles": [] })), &host, &mut dev).unwrap();
+        assert_eq!(host.asked.borrow().iter().filter(|(c, _)| c == "deck_view_open").count(), 2);
+        assert!(dev.keys[0].is_some());
+    }
+
+    #[test]
+    fn assets_arrive_first_and_a_failing_host_leaves_the_device_alone() {
+        let host = Script::new(vec![Err("this device is switched off in KnobDeck's Devices".into())]);
+        let mut dev = Fake::new("S1");
+        let mut s = Session::new("p:S1", None);
+        let png = render::encode_png(&render::RgbaImage::from_pixel(8, 8, render::image::Rgba([255, 0, 0, 255]))).unwrap();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(png);
+        let mut ev = event("assets", Value::Null);
+        ev.assets = vec![DeviceAsset { id: "img".into(), mime: "image/png".into(), data: b64 }];
+        s.on_event(&ev, &host, &mut dev).unwrap();
+        s.open(&host, &mut dev).unwrap(); // refused: nothing drawn, no panic
+        assert!(dev.keys.iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn an_unplugged_device_reports_gone() {
+        let host = Script::new(vec![Ok(view(1, vec![tile("k0", "keys", 0, 0, "button")]))]);
+        let mut dev = Fake::new("S1");
+        dev.unplugged = true;
+        let mut s = Session::new("p:S1", None);
+        assert_eq!(s.open(&host, &mut dev), Err(Gone));
+    }
+}
