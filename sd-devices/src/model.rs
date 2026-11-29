@@ -23,6 +23,8 @@ pub struct Tile {
     pub title: String,
     /// The icon's image id and size of one frame, when it has one.
     pub icon: Option<(String, u32, u32)>,
+    /// The icon is a picture of its own, not a glyph (the host's `image` flag).
+    pub picture: bool,
     pub error: bool,
     /// A slider-like value 0..=1, from the tile's bar.
     pub value: Option<f32>,
@@ -33,6 +35,7 @@ pub struct Tile {
 impl Tile {
     fn from_json(v: &Value) -> Option<Tile> {
         let icon = v["icon"].as_object().and_then(|i| Some((i.get("id")?.as_str()?.to_owned(), i.get("w")?.as_u64()? as u32, i.get("h")?.as_u64()? as u32)));
+        let picture = v["icon"]["image"].as_bool().unwrap_or(false);
         let slider = &v["slider"];
         let value = slider["value"].as_f64().map(|x| {
             let (min, max) = (slider["min"].as_f64().unwrap_or(0.0), slider["max"].as_f64().unwrap_or(100.0));
@@ -46,6 +49,7 @@ impl Tile {
             kind: v["kind"].as_str().unwrap_or("empty").to_owned(),
             title: v["title"].as_str().unwrap_or("").to_owned(),
             icon,
+            picture,
             error: v["error"].is_string(),
             value,
             position: v["dial"].as_object().map(|d| (d.get("index").and_then(Value::as_u64).unwrap_or(0) as usize, d.get("count").and_then(Value::as_u64).unwrap_or(0) as usize)),
@@ -152,11 +156,11 @@ impl<'f> Deck<'f> {
         let icon = self.icon_of(t);
         match t.region.as_str() {
             "keys" if t.col < self.spec.key_cols && t.row < self.spec.key_rows => {
-                let art = KeyArt { title: &t.title, icon: icon.as_ref(), empty: t.kind == "empty", error: t.error, active: false };
+                let art = KeyArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, empty: t.kind == "empty", error: t.error, active: false };
                 Some(Draw::Key { index: t.row * self.spec.key_cols + t.col, image: render::render_key(&art, self.spec.key_px, &self.look, self.font.as_ref()) })
             }
             "dials" if t.col < self.spec.dials => {
-                let art = DialArt { title: &t.title, icon: icon.as_ref(), value: t.value, position: t.position, error: t.error };
+                let art = DialArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, value: t.value, position: t.position, error: t.error };
                 let (w, h) = self.spec.section_px;
                 Some(Draw::Section { index: t.col, image: render::render_dial(&art, w, h, &self.look, self.font.as_ref()) })
             }
