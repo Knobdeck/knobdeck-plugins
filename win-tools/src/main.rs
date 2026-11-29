@@ -437,7 +437,7 @@ mod app {
                     }),
             )
             // A persistent slider tracking the resolved app's volume.
-            .action(
+            .slider_and_dial(
                 Action::slider("app-volume", "App Volume", 0.0, 100.0)
                     .icon("volume-2")
                     .unit("%")
@@ -470,6 +470,14 @@ mod app {
                         ctx.fan_out_by(&["app"], result);
                         Ok(())
                     }),
+                |d| d.on_press(|ctx| {
+                    let exe = resolve_app_exe(&ctx.inputs)?;
+                    match audio::toggle_app_mute(&exe)? {
+                        None => ctx.set_error(no_session(&exe)),
+                        Some(muted) => ctx.runtime().notify_matching("toggle-app-mute", &json!({"app": ctx.inputs["app"].clone()}), if muted { "muted" } else { "unmuted" }),
+                    }
+                    Ok(())
+                }),
             )
             // ── Audio devices ──
             .query("get-audio-devices", |ctx| device_options(&ctx.inputs, true))
@@ -559,7 +567,7 @@ mod app {
                         Ok(())
                     }),
             )
-            .action(
+            .slider_and_dial(
                 Action::slider("device-volume", "Device Volume", 0.0, 100.0)
                     .icon("volume-2")
                     .unit("%")
@@ -580,6 +588,11 @@ mod app {
                         ctx.fan_out_by(&["flow", "device"], result);
                         Ok(())
                     }),
+                |d| d.on_press(|ctx| {
+                    let muted = audio::toggle_device_mute(is_input(&ctx.inputs), &ctx.input_str("device"))?;
+                    ctx.runtime().notify_matching("device-mute", &json!({"flow": ctx.inputs["flow"].clone(), "device": ctx.inputs["device"].clone()}), mute_state(muted));
+                    Ok(())
+                }),
             )
             // ── Switch Window (taskbar-style wheel) ──
             .action(off(
@@ -796,7 +809,7 @@ mod app {
                 opts.extend(list.into_iter().map(|m| json!({"value": m.id, "label": if m.internal { format!("{} (built-in)", m.name) } else { m.name }})));
                 Ok(Value::Array(opts))
             })
-            .action(
+            .slider_and_dial(
                 Action::slider("brightness", "Display Brightness", 0.0, 100.0)
                     .icon("sun")
                     .unit("%")
@@ -815,6 +828,7 @@ mod app {
                         ctx.fan_out_by(&["display"], target);
                         Ok(())
                     }),
+                |d| d,
             )
             .action(
                 Action::button("set-brightness", "Set Display Brightness")

@@ -1,3 +1,9 @@
+# Changelog
+
+## 1.9.0
+
+- Dial counterparts for Microphone Level, Device Volume and Display Brightness (for hardware dials: turn left / right changes the value by the step, a press mutes where there is a mute).
+
 ## 1.8.1
 
 - A proper app icon in the Plugins store and sidebar (`icons/app-icon.svg`).
