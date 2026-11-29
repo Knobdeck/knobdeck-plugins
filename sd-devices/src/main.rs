@@ -1,6 +1,7 @@
 //! sd-devices for KnobDeck: a device plugin for one vendor's decks, every model. No actions: it
 //! brings the hardware (keys, display strips, dials), speaks USB to it, and turns what KnobDeck
 //! shows into pictures. The models are a table (`spec.rs`); the logic is the same for all.
+mod canvas;
 mod device;
 mod manager;
 mod model;

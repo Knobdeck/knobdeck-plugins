@@ -52,7 +52,7 @@ impl Spec {
             regions.push(Region { id: "dials".into(), kind: RegionKind::Dials, cols: 0, rows: 0, count: self.dials as u8, display: Some("strip".into()), kinds: vec!["dial_slot".into()] });
         }
         let label = if self.dials > 0 { format!("{} keys, {} dials", self.keys(), self.dials) } else { format!("{} keys", self.keys()) };
-        LayoutDecl { id: self.layout_id(), label, regions }
+        LayoutDecl { id: self.layout_id(), label, regions, canvas: Some(crate::canvas::html(self)) }
     }
 }
 
