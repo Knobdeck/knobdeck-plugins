@@ -146,7 +146,7 @@ fn buffer_at(ids: &[i64], value: f64) -> Option<i64> {
 const STATUS: &str = "local name = vim.fn.expand('%:t')\nif name == '' then name = '[No Name]' end\nreturn { name, vim.bo.modified }";
 
 fn status_label(mode: &str, file: &str, modified: bool) -> String {
-    format!("{}\n{}{}", rpc::mode_name(mode), file, if modified { " ●" } else { "" })
+    format!("{}\n{}{}", rpc::mode_name(mode), knobdeck_sdk::fit(file, 11), if modified { " ●" } else { "" })
 }
 
 fn on_off(b: bool) -> &'static str {

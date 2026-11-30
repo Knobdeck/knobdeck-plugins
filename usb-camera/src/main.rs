@@ -83,11 +83,11 @@ fn picked(inputs: &Value) -> Option<String> {
 fn visual_for(action: &str, c: &Control) -> Visual {
     let is_switch = action == "switch" || TOGGLES.iter().any(|t| t.0 == action);
     if action == "option" {
-        Visual::new().value(c.show())
+        Visual::new().label(format!("{}\n{}", c.label, c.show()))
     } else if is_switch {
         Visual::new().state(on_label(c.value != 0))
     } else {
-        Visual::new().state(c.percent()).value(c.show())
+        Visual::new().state(c.percent()).label(format!("{}\n{}", c.label, c.show()))
     }
 }
 
@@ -125,7 +125,7 @@ fn live_range(inputs: &Value, key: Option<String>) -> Result<Visual> {
     let Some(key) = key else { return Ok(Visual::new().label("Pick a control")) };
     let (_, list) = controls_of(inputs)?;
     Ok(match find(&list, &key) {
-        Some(c) => Visual::new().state(c.percent()).value(c.show()),
+        Some(c) => Visual::new().state(c.percent()).label(format!("{}\n{}", c.label, c.show())),
         None => Visual::new().label("Not supported"),
     })
 }
@@ -264,7 +264,7 @@ fn main() {
                     let Some(key) = picked(&ic.inputs) else { return Ok(Visual::new().label("Pick a control")) };
                     let (_, list) = controls_of(&ic.inputs)?;
                     Ok(match find(&list, &key) {
-                        Some(c) => Visual::new().value(c.show()),
+                        Some(c) => Visual::new().label(format!("{}\n{}", c.label, c.show())),
                         None => Visual::new().label("Not supported"),
                     })
                 })

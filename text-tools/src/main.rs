@@ -92,7 +92,7 @@ fn slot_text(slot: &str) -> Option<String> {
 
 fn slot_label(slot: &str, text: Option<&str>) -> String {
     match text {
-        Some(t) => format!("Slot {slot}\n{}", transform::preview(t, 24)),
+        Some(t) => format!("Slot {slot}\n{}", transform::preview(t, 12)),
         None => format!("Slot {slot}\nempty"),
     }
 }

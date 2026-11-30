@@ -21,8 +21,8 @@ const REPEAT: [&str; 3] = ["off", "context", "track"];
 fn playing_label(n: &os::NowPlaying) -> String {
     match (n.title.is_empty(), n.artist.is_empty()) {
         (true, _) => "Spotify".into(),
-        (false, true) => n.title.clone(),
-        (false, false) => format!("{} — {}", n.title, n.artist),
+        (false, true) => knobdeck_sdk::fit(&n.title, 14),
+        (false, false) => format!("{}\n{}", knobdeck_sdk::fit(&n.title, 14), knobdeck_sdk::fit(&n.artist, 14)),
     }
 }
 
@@ -109,7 +109,7 @@ fn main() {
                 .icon("music")
                 .live(POLL, |_| Ok(match os::now_playing() {
                     Ok(n) => Visual::new().label(playing_label(&n)).no_icon(),
-                    Err(e) => Visual::new().label(e.message().to_string()).no_icon(),
+                    Err(e) => Visual::new().label(knobdeck_sdk::fit(e.message(), 12)).no_icon(),
                 }))
                 .on_press(|_| os::play_pause()),
         )
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn labels() {
         let n = |t: &str, a: &str| super::os::NowPlaying { title: t.into(), artist: a.into(), playing: true };
-        assert_eq!(super::playing_label(&n("Song", "Band")), "Song — Band");
+        assert_eq!(super::playing_label(&n("Song", "Band")), "Song\nBand");
         assert_eq!(super::playing_label(&n("Song", "")), "Song");
         assert_eq!(super::playing_label(&n("", "")), "Spotify");
     }

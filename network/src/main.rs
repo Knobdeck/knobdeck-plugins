@@ -26,7 +26,7 @@ fn on_key(title: &str, icon: &str, r: Result<Visual>) -> Result<Visual> {
     Ok(r.unwrap_or_else(|e| {
         Visual::new()
             .state("off")
-            .label(format!("{title}\n{}", e.message()))
+            .label(format!("{title}\n{}", knobdeck_sdk::fit(e.message(), 12)))
             .icon(icon)
     }))
 }
@@ -57,7 +57,7 @@ fn ip_visual(inputs: &Value) -> Result<Visual> {
         "globe",
         public_ip(v6).map(|ip| {
             Visual::new()
-                .label(format!("Public IP{}\n{ip}", if v6 { " (v6)" } else { "" }))
+                .label(format!("{}\n{}", if v6 { "IPv6" } else { "IP" }, knobdeck_sdk::fit(&ip, 15)))
                 .icon("globe")
         }),
     )
@@ -144,7 +144,7 @@ fn ts_visual() -> Result<Visual> {
     };
     Ok(Visual::new()
         .state(on_label(on))
-        .label(format!("Tailscale\n{line}")))
+        .label(format!("Tailscale\n{}", knobdeck_sdk::fit(&line, 12))))
 }
 
 fn exit_node_visual(node: &str) -> Result<Visual> {
@@ -166,7 +166,7 @@ fn exit_node_visual(node: &str) -> Result<Visual> {
         .unwrap_or_else(|| "Not an exit node".into());
     Ok(Visual::new()
         .state(on_label(s.exit_node.as_deref() == Some(node)))
-        .label(format!("Exit node\n{name}")))
+        .label(format!("Exit node\n{}", knobdeck_sdk::fit(&name, 12))))
 }
 
 // ── Pi-hole and Uptime Kuma ──
@@ -182,7 +182,7 @@ fn pihole_visual() -> Result<Visual> {
     };
     Ok(Visual::new()
         .state(on_label(b.on))
-        .label(format!("Pi-hole\n{detail}")))
+        .label(format!("Pi-hole\n{}", knobdeck_sdk::fit(&detail, 12))))
 }
 
 fn kuma_visual(page: &str) -> Result<Visual> {
@@ -193,7 +193,7 @@ fn kuma_visual(page: &str) -> Result<Visual> {
             .icon("circle-check")
     } else {
         Visual::new()
-            .label(format!("{} down\n{}", h.down.len(), h.down.join(", ")))
+            .label(format!("{} down\n{}", h.down.len(), knobdeck_sdk::fit(h.down.join(", "), 12)))
             .icon("circle-x")
     })
 }

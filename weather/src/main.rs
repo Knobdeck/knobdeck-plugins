@@ -123,7 +123,7 @@ fn aqi_band(v: i64, us: bool) -> &'static str {
 
 /// Show a problem (unknown place, no network) on the key itself instead of only in the log.
 fn on_key(r: Result<Visual>) -> Result<Visual> {
-    Ok(r.unwrap_or_else(|e| Visual::new().label(e.message().to_string()).icon("cloud-off")))
+    Ok(r.unwrap_or_else(|e| Visual::new().label(knobdeck_sdk::fit(e.message(), 12)).icon("cloud-off")))
 }
 
 fn place_inputs() -> Vec<Value> {
@@ -154,7 +154,7 @@ fn main() {
                     on_key(read(&ic.inputs).map(|(p, f)| {
                         let c = &f["current"];
                         let (words, icon) = condition(c["weather_code"].as_i64().unwrap_or(-1), c["is_day"] == 1);
-                        Visual::new().label(format!("{} {} · {words}", p.name, deg(&c["temperature_2m"]))).icon(icon)
+                        Visual::new().label(format!("{} {}\n{words}", knobdeck_sdk::fit(&p.name, 8), deg(&c["temperature_2m"]))).icon(icon)
                     }))
                 })
                 // Pressing shows today's high/low and feels-like; the next refresh puts the current weather back.
@@ -204,7 +204,7 @@ fn main() {
                     let us = ic.input_str("scale") != "eu";
                     let field = if us { "us_aqi" } else { "european_aqi" };
                     on_key(place(&ic.input_str("location")).and_then(|p| get("https://air-quality-api.open-meteo.com/v1/air-quality", &[("latitude", &p.lat.to_string()), ("longitude", &p.lon.to_string()), ("current", field)])).map(|v| match v["current"][field].as_i64() {
-                        Some(a) => Visual::new().label(format!("AQI {a} · {}", aqi_band(a, us))),
+                        Some(a) => Visual::new().label(format!("AQI {a}\n{}", aqi_band(a, us))),
                         None => Visual::new().label("AQI n/a"),
                     }))
                 }),

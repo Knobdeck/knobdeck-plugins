@@ -18,7 +18,7 @@ fn viewers_label() -> Result<String> {
     let v = yt::get(&format!("/videos?part=liveStreamingDetails&id={id}"))?;
     // concurrentViewers is a decimal string.
     Ok(match v["items"][0]["liveStreamingDetails"]["concurrentViewers"].as_str() {
-        Some(n) => format!("{n} watching"),
+        Some(n) => format!("{n}\nwatching"),
         None => "Live".into(),
     })
 }
@@ -114,7 +114,7 @@ fn main() {
         .action(
             Action::button("viewers", "Viewers")
                 .icon("eye")
-                .live(VIEWERS_POLL, |_| Ok(Visual::new().label(viewers_label().unwrap_or_else(|e| e.message().to_string()))))
+                .live(VIEWERS_POLL, |_| Ok(Visual::new().label(viewers_label().unwrap_or_else(|e| knobdeck_sdk::fit(e.message(), 12)))))
                 .on_press(|ctx| {
                     ctx.set_label(viewers_label()?);
                     Ok(())
@@ -150,7 +150,7 @@ fn main() {
                 ])
                 .live(Duration::from_secs(60), |ic| Ok(Visual::new().label(match channel(&ic.input_str("channel")) {
                     Ok(item) => stat_label(&item, &ic.input_str("stat")),
-                    Err(e) => e.message().to_string(),
+                    Err(e) => knobdeck_sdk::fit(e.message(), 12),
                 })))
                 // Press opens the channel.
                 .on_press(|ctx| {

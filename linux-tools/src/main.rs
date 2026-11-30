@@ -581,7 +581,7 @@ mod app {
         match system::ping(host, 2000) {
             Ok(Some(ms)) => format!("{ms} ms"),
             Ok(None) => "Timeout".into(),
-            Err(e) => e.message().to_string(),
+            Err(e) => knobdeck_sdk::fit(e.message(), 12),
         }
     }
 

@@ -143,7 +143,7 @@ fn timer_visual(iid: &str, inputs: &Value) -> Result<Visual> {
     let w = watch(iid);
     let left = total.saturating_sub(w.elapsed());
     Ok(if left.is_zero() {
-        Visual::new().label("Time's up").icon("bell-ring")
+        Visual::new().label("Time up").icon("bell-ring")
     } else if w.running() {
         // Round up so it shows 00:01 during its last second, not 00:00.
         Visual::new().label(duration_text(left + Duration::from_millis(999))).icon("timer")
@@ -424,7 +424,7 @@ fn main() {
                     let zone = ic.input_str("zone");
                     let t = match now_in(&zone) {
                         Ok(t) => t,
-                        Err(e) => return Ok(Visual::new().label(e.message().to_string())),
+                        Err(e) => return Ok(Visual::new().label(knobdeck_sdk::fit(e.message(), 12))),
                     };
                     let name = ic.input_str("name");
                     let name = if !name.is_empty() { name } else if zone.is_empty() || zone == LOCAL { String::new() } else { city(&zone) };
@@ -472,9 +472,9 @@ fn main() {
                 ])
                 .live(TICK, |ic| {
                     if let Err(e) = write_timer_file(&ic.instance_id, &ic.inputs) {
-                        return Ok(Visual::new().label(e.message().to_string()));
+                        return Ok(Visual::new().label(knobdeck_sdk::fit(e.message(), 12)));
                     }
-                    timer_visual(&ic.instance_id, &ic.inputs).or_else(|e| Ok(Visual::new().label(e.message().to_string())))
+                    timer_visual(&ic.instance_id, &ic.inputs).or_else(|e| Ok(Visual::new().label(knobdeck_sdk::fit(e.message(), 12))))
                 })
                 // Press: start / pause; once it has run out, press resets it.
                 .on_press(|ctx| {
@@ -502,7 +502,7 @@ fn main() {
                     input::checkbox("auto", "Start the next phase on its own"),
                     input::text("name", "Name (optional; links Pomodoro Skip / Reset keys)").placeholder("Pomodoro"),
                 ])
-                .live(TICK, |ic| pomo_tick(&ic.instance_id, &ic.inputs).or_else(|e| Ok(Visual::new().label(e.message().to_string()))))
+                .live(TICK, |ic| pomo_tick(&ic.instance_id, &ic.inputs).or_else(|e| Ok(Visual::new().label(knobdeck_sdk::fit(e.message(), 12)))))
                 // Press: start / pause; when a phase ended, start the next one.
                 .on_press(|ctx| {
                     let cfg = PomoConfig::from_inputs(&ctx.inputs).or_else(|e| ctx.fail(e.message().to_string()))?;

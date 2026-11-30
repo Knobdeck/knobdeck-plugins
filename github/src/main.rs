@@ -111,7 +111,7 @@ fn run_label(run: &Value) -> String {
         "completed" => run["conclusion"].as_str().unwrap_or("done").replace('_', " "),
         s => s.replace('_', " "),
     };
-    format!("{} · {what}", run["name"].as_str().unwrap_or("run"))
+    format!("{}\n{}", knobdeck_sdk::fit(run["name"].as_str().unwrap_or("run"), 12), knobdeck_sdk::fit(&what, 12))
 }
 
 fn workflow_options(q: &knobdeck_sdk::QueryCtx, any: bool) -> Result<Value> {
@@ -366,7 +366,7 @@ mod tests {
         assert_eq!(run_state(&json!({"status": "completed", "conclusion": "success"})), "success");
         assert_eq!(run_state(&json!({"status": "completed", "conclusion": "timed_out"})), "failure");
         assert_eq!(run_state(&json!({"status": "completed", "conclusion": "skipped"})), "cancelled");
-        assert_eq!(run_label(&json!({"name": "CI", "status": "completed", "conclusion": "startup_failure"})), "CI · startup failure");
+        assert_eq!(run_label(&json!({"name": "CI", "status": "completed", "conclusion": "startup_failure"})), "CI\nstartup fai…");
     }
 
     #[test]

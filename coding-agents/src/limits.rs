@@ -559,19 +559,17 @@ pub fn poll(data: &Path, p: Provider) {
 }
 
 /// Why a key has nothing to show.
-pub fn why_empty(data: &Path, p: Provider) -> String {
+/// Why there is nothing to show, short enough for a tile: "Retry 5m", "Waiting", or the error cut to 14 characters.
+pub fn why_short(data: &Path, p: Provider) -> String {
     let api = api_state(data, p);
-    let now = now_ms();
-    if now < api.until {
-        return format!("{} · retry in {}", api.error, left(api.until));
+    if now_ms() < api.until {
+        return format!("Retry {}", left(api.until));
     }
-    if !api.error.is_empty() {
-        return api.error;
+    if api.error.is_empty() {
+        return "Waiting".into();
     }
-    match p {
-        Provider::Claude => "waiting for Claude Code".into(),
-        Provider::Codex => "waiting for Codex".into(),
-    }
+    let cut: String = api.error.chars().take(14).collect();
+    cut.trim_end().to_string()
 }
 
 /// Time until `at` (unix ms): "2d 3h", "1h 48m", "12m".
