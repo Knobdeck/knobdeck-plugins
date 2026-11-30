@@ -16,4 +16,4 @@ hidapi = { version = "2.6", default-features = false, features = ["windows-nativ
 hidapi = { version = "2.6", default-features = false, features = ["macos-shared-device"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-hidapi = { version = "2.6", default-features = false, features = ["linux-static-hidraw"] }
+hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev"] }

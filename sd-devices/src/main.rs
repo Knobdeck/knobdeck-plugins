@@ -15,14 +15,14 @@ use knobdeck_sdk::Plugin;
 use manager::{Bus, Manager, NoBus};
 use session::SdkHost;
 
-/// The plugin's id and name: the vendor's devices, all models.
+/// The plugin's name (its id adds the OS: one package per OS): the vendor's devices, all models.
 const ID: &str = "sd-devices";
 
 /// The title font: DejaVu Sans (free licence, see assets/DejaVuSans-LICENSE.txt).
 static FONT: &[u8] = include_bytes!("../assets/DejaVuSans.ttf");
 
 fn plugin(manager: Arc<Manager>) -> Plugin {
-    let mut p = Plugin::new(ID, ID).version(env!("CARGO_PKG_VERSION")).icon("app-icon.svg").description("Use this vendor's deck devices with KnobDeck: their keys, display strips and dials.");
+    let mut p = Plugin::new(&format!("{ID}-{}", std::env::consts::OS), ID).version(env!("CARGO_PKG_VERSION")).platforms(&[std::env::consts::OS]).icon("app-icon.svg").description("Use this vendor's deck devices with KnobDeck: their keys, display strips and dials.");
     for layout in spec::layouts() {
         p = p.device_layout(layout);
     }
@@ -59,7 +59,7 @@ mod tests {
     fn the_manifest_declares_every_models_layout_and_no_actions() {
         let p = plugin(Arc::new(Manager::default()));
         let (m, actions) = p.to_json(knobdeck_sdk::Stage::Build).unwrap();
-        assert_eq!(m["id"], "sd-devices");
+        assert_eq!(m["id"], format!("sd-devices-{}", std::env::consts::OS));
         assert_eq!(m["name"], "sd-devices");
         let ids: Vec<_> = m["device"]["profile_types"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_owned()).collect();
         assert_eq!(ids, spec::layouts().iter().map(|l| l.id.clone()).collect::<Vec<_>>());
