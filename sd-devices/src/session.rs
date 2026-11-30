@@ -7,7 +7,7 @@ use knobdeck_sdk::render::{self, FontRef, Look};
 use serde_json::{json, Value};
 
 use crate::device::{Device, Gone, Input};
-use crate::model::{Applied, Deck, Draw};
+use crate::model::{Applied, Deck, Draw, Turn};
 use crate::spec::Spec;
 
 /// KnobDeck, as far as a device needs it.
@@ -194,13 +194,19 @@ impl<'f> Session<'f> {
 
     /// The user did something on the device.
     pub fn on_input(&mut self, input: Input, host: &dyn Host, dev: &mut dyn Device) -> Result<(), Gone> {
-        let intent = match input {
-            Input::KeyDown(i) => self.deck.key_down(i),
-            Input::KeyUp(i) => self.deck.key_up(i),
+        self.deck.set_clock(self.epoch.elapsed().as_millis() as u64);
+        let turn = match input {
+            Input::KeyDown(i) => self.deck.key_down(i).map_or(Turn::Nothing, Turn::Ask),
+            Input::KeyUp(i) => self.deck.key_up(i).map_or(Turn::Nothing, Turn::Ask),
             Input::DialTurn(i, t) => self.deck.dial_turn(i, t),
             Input::DialPress(i) | Input::StripTap(i) => self.deck.dial_press(i),
         };
-        self.send(intent, host, dev)
+        match turn {
+            Turn::Ask(intent) => self.send(Some(intent), host, dev),
+            // What is in front on a wheel or a stack is this device's own: nothing goes to the host.
+            Turn::Redraw(draws) => self.write(draws, dev),
+            Turn::Nothing => Ok(()),
+        }
     }
 }
 
@@ -263,6 +269,23 @@ mod tests {
         let asked = host.asked.borrow();
         assert_eq!(asked[2].1, json!({ "intent": "dial_turn", "tile": "s0", "ticks": 2 }));
         assert_eq!(asked[3].1, json!({ "intent": "press", "tile": "s0" }));
+    }
+
+    #[test]
+    fn turning_a_wheel_never_reaches_the_host_and_a_press_runs_the_action_in_front() {
+        let mut t = tile("w", "dials", 0, 0, "dial_slot");
+        let item = |id: &str| json!({ "id": id, "title": id });
+        t["dial"] = json!({ "layout": "wheel", "all": [item("a"), item("b"), item("c")] });
+        let host = Script::new(vec![Ok(view(1, vec![t])), Ok(json!({ "ok": true }))]);
+        let mut dev = Fake::new("S1");
+        let mut s = Session::new("p:S1", crate::spec::MODELS[0], None);
+        s.open(&host, &mut dev).unwrap();
+        s.on_input(Input::DialTurn(0, 1), &host, &mut dev).unwrap();
+        s.on_input(Input::DialTurn(0, 1), &host, &mut dev).unwrap();
+        assert_eq!(host.asked.borrow().len(), 1, "only the open: two turns, nothing asked");
+        assert!(dev.sections[0].is_some(), "but the device drew them");
+        s.on_input(Input::DialPress(0), &host, &mut dev).unwrap();
+        assert_eq!(host.asked.borrow()[1].1, json!({ "intent": "dial_item", "tile": "w", "item": "c", "trigger": "press", "ticks": 1 }));
     }
 
     #[test]

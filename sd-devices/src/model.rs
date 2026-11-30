@@ -32,17 +32,19 @@ pub struct Tile {
     pub error: bool,
     /// A slider-like value 0..=1, from the tile's bar.
     pub value: Option<f32>,
-    /// A dial slot's `(index, count)`.
-    pub position: Option<(usize, usize)>,
     /// A dial slot's layout (`single`, `stack`, `wheel`, `trigger`).
     pub layout: String,
-    /// A wheel's or a trigger's actions as shown: before / press / after, or left / press / right.
-    pub window: Vec<Option<Entry>>,
+    /// Every action of a dial slot, in role order (a trigger's empty places are None). Which one is in
+    /// front, and what is beside it, is this device's own state: see `Deck::sel`.
+    pub all: Vec<Option<Entry>>,
 }
 
 /// One action on a wheel's or trigger's display, with its own icon.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Entry {
+    /// What the host is told to run.
+    pub id: String,
+    pub error: bool,
     pub title: String,
     pub icon: Option<(String, u32, u32)>,
     pub picture: bool,
@@ -63,7 +65,7 @@ struct Slide {
     from: Vec<Option<Entry>>,
 }
 
-const SLIDE_MS: u64 = 160;
+const SLIDE_MS: u64 = 200;
 
 impl Tile {
     fn from_json(v: &Value) -> Option<Tile> {
@@ -91,14 +93,15 @@ impl Tile {
             delays,
             error: v["error"].is_string(),
             value,
-            position: v["dial"].as_object().map(|d| (d.get("index").and_then(Value::as_u64).unwrap_or(0) as usize, d.get("count").and_then(Value::as_u64).unwrap_or(0) as usize)),
             layout: v["dial"]["layout"].as_str().unwrap_or("").to_owned(),
-            window: v["dial"]["items"]
+            all: v["dial"]["all"]
                 .as_array()
                 .map(|a| {
                     a.iter()
                         .map(|e| {
                             e.is_object().then(|| Entry {
+                                id: e["id"].as_str().unwrap_or_default().to_owned(),
+                                error: e["error"].is_string(),
                                 title: e["title"].as_str().unwrap_or_default().to_owned(),
                                 icon: icon_desc(&e["icon"]),
                                 picture: e["icon"]["image"].as_bool().unwrap_or(false),
@@ -149,8 +152,21 @@ pub struct Deck<'f> {
     shown: HashMap<String, usize>,
     /// Wheels that are sliding now, by tile id.
     slides: HashMap<String, Slide>,
+    /// Which action of each dial slot is in front (a wheel's selection, a stack's current dial), by
+    /// tile id. The device's own: turning a wheel or switching a stack never reaches the host, which
+    /// is only told which action to run.
+    sel: HashMap<String, usize>,
     /// Icon images already reported missing.
     missing: std::sync::Mutex<std::collections::HashSet<String>>,
+}
+
+/// What a dial did: nothing, a question for the host (an action to run), or only the device's own
+/// state changing (draw these).
+#[derive(Debug)]
+pub enum Turn {
+    Nothing,
+    Ask(Value),
+    Redraw(Vec<Draw>),
 }
 
 /// What the plugin should do about an event.
@@ -165,7 +181,7 @@ pub enum Applied {
 
 impl<'f> Deck<'f> {
     pub fn new(spec: Spec, look: Look, font: Option<render::FontRef<'f>>) -> Self {
-        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None, clock: 0, shown: HashMap::new(), slides: HashMap::new(), missing: Default::default() }
+        Deck { tiles: HashMap::new(), images: HashMap::new(), rev: 0, held: None, spec, look, font, bg_full: None, bg_strip: None, screen: None, clock: 0, shown: HashMap::new(), slides: HashMap::new(), sel: HashMap::new(), missing: Default::default() }
     }
 
     /// `assets` event: images the tiles name.
@@ -212,20 +228,6 @@ impl<'f> Deck<'f> {
         };
         // Only tiles this model has (a view made for a bigger layout is cut to it).
         let changed: Vec<Tile> = changed.into_iter().filter(|t| self.fits(t)).collect();
-        // A wheel that moved one place slides (not on a whole-screen picture: those are too slow for it).
-        if self.screen.is_none() {
-            for t in &changed {
-                let Some(old) = self.tiles.get(&t.id) else { continue };
-                if t.layout == "wheel" && t.window.len() == 3 && old.window.len() == 3 && t.position != old.position {
-                    if let (Some((a, n)), Some((b, _))) = (old.position, t.position) {
-                        if n >= 2 {
-                            let dir = if (b + n - a) % n == 1 { 1 } else { -1 };
-                            self.slides.insert(t.id.clone(), Slide { start: self.clock, dir, from: old.window.clone() });
-                        }
-                    }
-                }
-            }
-        }
         let draws: Vec<Draw> = changed.iter().filter_map(|t| self.draw(t)).collect();
         for t in changed {
             self.tiles.insert(t.id.clone(), t);
@@ -413,14 +415,21 @@ impl<'f> Deck<'f> {
                 let base = self.under(self.spec.key_rect(index));
                 Some(Draw::Key { index, image: render::render_key_on(&art, self.spec.key_px, &self.look, self.font.as_ref(), base.as_ref()) })
             }
-            "dials" if t.col < self.spec.dials && t.window.len() == 3 => {
+            "dials" if t.col < self.spec.dials && self.window(t, self.pos(t)).len() == 3 => {
                 // A wheel or a trigger: its actions in a row, the middle one bigger.
                 let (w, h) = self.spec.section_px;
                 let base = self.under(self.spec.section_rect(t.col));
                 Some(Draw::Section { index: t.col, image: self.carousel(t, w, h, base.as_ref()) })
             }
             "dials" if t.col < self.spec.dials => {
-                let art = DialArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, value: t.value, position: t.position, error: t.error };
+                // A single or a stack: the action in front (the host's own tile for a dial action placed directly).
+                let cur = self.front(t);
+                let entry_icon = cur.and_then(|e| self.entry_icon(e));
+                let position = (t.layout == "stack" && t.all.len() > 1).then(|| (self.pos(t), t.all.len()));
+                let art = match cur {
+                    Some(e) => DialArt { title: &e.title, icon: entry_icon.as_ref(), picture: e.picture, value: t.value, position, error: e.error },
+                    None => DialArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, value: t.value, position: None, error: t.error },
+                };
                 let (w, h) = self.spec.section_px;
                 let base = self.under(self.spec.section_rect(t.col));
                 Some(Draw::Section { index: t.col, image: render::render_dial_on(&art, w, h, &self.look, self.font.as_ref(), base.as_ref()) })
@@ -442,14 +451,16 @@ impl<'f> Deck<'f> {
     fn carousel(&self, t: &Tile, w: u32, h: u32, base: Option<&render::RgbaImage>) -> render::RgbaImage {
         // (offset, entry) pairs: static, or the union of the old and the new places while sliding.
         let mut placed: Vec<(f32, &Entry)> = Vec::new();
+        let window = self.window(t, self.pos(t));
         match self.slides.get(&t.id).filter(|s| self.clock.saturating_sub(s.start) < SLIDE_MS) {
             Some(s) => {
                 let p = self.clock.saturating_sub(s.start) as f32 / SLIDE_MS as f32;
-                let p = 1.0 - (1.0 - p).powi(2);
+                // Eased at both ends, so the action leaves the back and settles in front.
+                let p = p * p * (3.0 - 2.0 * p);
                 let (list, first): (Vec<&Option<Entry>>, f32) = if s.dir > 0 {
-                    (vec![&s.from[0], &s.from[1], &s.from[2], &t.window[2]], -1.0)
+                    (vec![&s.from[0], &s.from[1], &s.from[2], &window[2]], -1.0)
                 } else {
-                    (vec![&t.window[0], &s.from[0], &s.from[1], &s.from[2]], -2.0)
+                    (vec![&window[0], &s.from[0], &s.from[1], &s.from[2]], -2.0)
                 };
                 for (i, e) in list.into_iter().enumerate() {
                     if let Some(e) = e {
@@ -459,7 +470,7 @@ impl<'f> Deck<'f> {
                 }
             }
             None => {
-                for (i, e) in t.window.iter().enumerate() {
+                for (i, e) in window.iter().enumerate() {
                     if let Some(e) = e {
                         placed.push((i as f32 - 1.0, e));
                     }
@@ -507,16 +518,107 @@ impl<'f> Deck<'f> {
         None
     }
 
-    /// Dial `index` turned `ticks` (positive = clockwise).
-    pub fn dial_turn(&self, index: usize, ticks: i32) -> Option<Value> {
-        let t = self.dial_tile(index).filter(|t| t.kind != "empty")?;
-        (ticks != 0).then(|| json!({ "intent": "dial_turn", "tile": t.id, "ticks": ticks }))
+    /// Which action of dial slot `t` is in front.
+    fn pos(&self, t: &Tile) -> usize {
+        let n = t.all.len();
+        if n == 0 { 0 } else { self.sel.get(&t.id).copied().unwrap_or(0) % n }
     }
 
-    /// Dial `index` pressed, or its strip section tapped (the same thing).
-    pub fn dial_press(&self, index: usize) -> Option<Value> {
-        let t = self.dial_tile(index).filter(|t| t.kind != "empty")?;
-        Some(json!({ "intent": "press", "tile": t.id }))
+    /// The action in front of a single or a stack (None: nothing there, or not a slot).
+    fn front<'a>(&self, t: &'a Tile) -> Option<&'a Entry> {
+        match t.layout.as_str() {
+            "single" => t.all.first(),
+            "stack" => t.all.get(self.pos(t)),
+            _ => None,
+        }
+        .and_then(Option::as_ref)
+    }
+
+    /// A wheel's or a trigger's three places for the selection `pos`: the one before, the one in front
+    /// and the one after (wrapping; with one action the other places are empty), or left / press /
+    /// right. Empty for a single or a stack.
+    fn window(&self, t: &Tile, pos: usize) -> Vec<Option<Entry>> {
+        let n = t.all.len();
+        match t.layout.as_str() {
+            "wheel" if n >= 1 => vec![
+                if n >= 2 { t.all[(pos + n - 1) % n].clone() } else { None },
+                t.all[pos % n].clone(),
+                if n >= 2 { t.all[(pos + 1) % n].clone() } else { None },
+            ],
+            "trigger" => (0..3).map(|i| t.all.get(i).cloned().flatten()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The intent that runs `item` of slot `t`.
+    fn run(t: &Tile, item: Option<&Entry>, trigger: &str, ticks: i32) -> Turn {
+        match item {
+            Some(e) => Turn::Ask(json!({ "intent": "dial_item", "tile": t.id, "item": e.id, "trigger": trigger, "ticks": ticks })),
+            None => Turn::Nothing,
+        }
+    }
+
+    /// Dial `index` turned `ticks` (positive = clockwise). On a wheel it only moves what is in front
+    /// (and slides); nothing is asked of the host. Elsewhere it runs an action.
+    pub fn dial_turn(&mut self, index: usize, ticks: i32) -> Turn {
+        let Some(t) = self.dial_tile(index).filter(|t| t.kind != "empty").cloned() else { return Turn::Nothing };
+        if ticks == 0 {
+            return Turn::Nothing;
+        }
+        let side = if ticks < 0 { "left" } else { "right" };
+        let n = t.all.len();
+        match t.layout.as_str() {
+            "wheel" => {
+                if n < 2 {
+                    return Turn::Nothing;
+                }
+                let pos = self.pos(&t);
+                let next = (pos as i64 + i64::from(ticks)).rem_euclid(n as i64) as usize;
+                if next == pos {
+                    return Turn::Nothing;
+                }
+                self.sel.insert(t.id.clone(), next);
+                // It slides from the place before the last step: one turn of the dial, one place over.
+                if self.screen.is_none() {
+                    let dir = if ticks > 0 { 1 } else { -1 };
+                    let before = (next as i64 - i64::from(dir)).rem_euclid(n as i64) as usize;
+                    self.slides.insert(t.id.clone(), Slide { start: self.clock, dir, from: self.window(&t, before) });
+                }
+                Turn::Redraw(self.redraw(&t))
+            }
+            "trigger" => Self::run(&t, t.all.get(if ticks < 0 { 0 } else { 2 }).and_then(Option::as_ref), "press", 1),
+            "stack" | "single" => Self::run(&t, self.front(&t), side, ticks.abs()),
+            // A dial action placed on a dial directly.
+            _ => Turn::Ask(json!({ "intent": "dial_turn", "tile": t.id, "ticks": ticks })),
+        }
+    }
+
+    /// Dial `index` pressed, or its strip section tapped (the same thing). On a stack it switches to the
+    /// next dial (nothing is asked of the host); elsewhere it runs an action.
+    pub fn dial_press(&mut self, index: usize) -> Turn {
+        let Some(t) = self.dial_tile(index).filter(|t| t.kind != "empty").cloned() else { return Turn::Nothing };
+        match t.layout.as_str() {
+            "stack" => {
+                let n = t.all.len();
+                if n < 2 {
+                    return Turn::Nothing;
+                }
+                self.sel.insert(t.id.clone(), (self.pos(&t) + 1) % n);
+                Turn::Redraw(self.redraw(&t))
+            }
+            "wheel" => Self::run(&t, t.all.get(self.pos(&t)).and_then(Option::as_ref), "press", 1),
+            "trigger" => Self::run(&t, t.all.get(1).and_then(Option::as_ref), "press", 1),
+            "single" => Self::run(&t, self.front(&t), "press", 1),
+            _ => Turn::Ask(json!({ "intent": "press", "tile": t.id })),
+        }
+    }
+
+    /// What to put on the device after `t`'s dial changed what is in front.
+    fn redraw(&self, t: &Tile) -> Vec<Draw> {
+        if self.screen.is_some() {
+            return vec![Draw::Screen { image: self.composite() }];
+        }
+        self.draw(t).into_iter().collect()
     }
 
     /// Everything on the device is gone (unplugged / the host re-sent the deck).
@@ -641,37 +743,79 @@ mod tests {
         out.into_inner()
     }
 
-    fn wheel_tile(index: usize, ids: [&str; 3]) -> Value {
-        let item = |id: &str| json!({ "title": id, "icon": { "id": id, "w": 16, "h": 16, "frames": 1, "image": true } });
-        let mut t = tile("w", "dials", 0, 0, "dial_slot");
-        t["dial"] = json!({ "layout": "wheel", "index": index, "count": 3, "item": "x", "items": [item(ids[0]), item(ids[1]), item(ids[2])], "focus": [1] });
+    /// What the host asks for a dial: `None` for nothing, and a panic if the device only redrew.
+    fn ask(t: Turn) -> Option<Value> {
+        match t {
+            Turn::Ask(v) => Some(v),
+            Turn::Nothing => None,
+            Turn::Redraw(_) => panic!("it only redrew"),
+        }
+    }
+
+    fn redrawn(t: Turn) -> Vec<Draw> {
+        match t {
+            Turn::Redraw(d) => d,
+            other => panic!("expected a redraw, got {other:?}"),
+        }
+    }
+
+    fn slot_item(id: &str) -> Value {
+        json!({ "id": id, "title": id, "icon": { "id": id, "w": 16, "h": 16, "frames": 1, "image": true } })
+    }
+
+    /// A dial slot the host sent with `ids` as its actions (the order of its cells).
+    fn slot_tile(id: &str, layout: &str, ids: &[&str]) -> Value {
+        let mut t = tile(id, "dials", 0, 0, "dial_slot");
+        t["dial"] = json!({ "layout": layout, "all": ids.iter().map(|i| slot_item(i)).collect::<Vec<_>>() });
         t
     }
 
+    fn wheel_tile(ids: [&str; 3]) -> Value {
+        slot_tile("w", "wheel", &ids)
+    }
+
     #[test]
-    fn a_wheel_shows_three_actions_with_their_own_icons_and_slides_when_it_turns() {
+    fn a_wheel_shows_three_actions_with_their_own_icons_and_slides_when_the_dial_turns() {
         let mut d = deck();
         d.add_assets(&[("red".into(), colour_png([220, 0, 0])), ("green".into(), colour_png([0, 220, 0])), ("blue".into(), colour_png([0, 0, 220]))]);
-        let (_, draws) = d.apply("deck-view", &view(1, vec![wheel_tile(0, ["blue", "red", "green"])]));
+        let (_, draws) = d.apply("deck-view", &view(1, vec![wheel_tile(["red", "green", "blue"])]));
         let Draw::Section { image, .. } = &draws[0] else { panic!() };
-        // Before (blue) left, the one a press runs (red) in the middle and bigger, after (green) right.
+        // The first action (red) in the middle and bigger, the one before it (blue, wrapping) on the left, the next (green) on the right.
         assert!(image.get_pixel(100, 40)[0] > 150, "red in the middle");
         assert!(image.get_pixel(38, 40)[2] > 80, "blue on the left");
         assert!(image.get_pixel(162, 40)[1] > 80, "green on the right");
-        // The wheel turns one place to the next action: its tile now has green in the middle.
+        // The dial turns one place: the device moves what is in front by itself and slides, with no word to the host.
         d.set_clock(1000);
-        let (a, draws) = d.apply("deck-tiles", &json!({ "rev": 2, "base": 1, "tiles": [wheel_tile(1, ["red", "green", "blue"])] }));
-        assert_eq!(a, Applied::Draw(1));
+        let first = redrawn(d.dial_turn(0, 1));
         assert!(d.animates(), "it slides");
-        let Draw::Section { image: first, .. } = &draws[0] else { panic!() };
+        let Draw::Section { image: first, .. } = &first[0] else { panic!() };
         assert!(first.get_pixel(100, 40)[0] > 150, "the first frame is where it was: still red in the middle");
-        let mid = d.tick(1080);
+        let mid = d.tick(1100);
         let Draw::Section { image: halfway, .. } = &mid[0] else { panic!() };
         assert_ne!(halfway.as_raw(), first.as_raw(), "a frame in between");
         let end = d.tick(1200);
         let Draw::Section { image: last, .. } = &end[0] else { panic!() };
         assert!(last.get_pixel(100, 40)[1] > 150, "green is in the middle when it arrives");
         assert!(!d.animates(), "and it stops");
+    }
+
+    #[test]
+    fn turning_a_wheel_back_slides_the_other_way_and_what_is_in_front_survives_the_host_resending_the_view() {
+        let mut d = deck();
+        d.add_assets(&[("red".into(), colour_png([220, 0, 0])), ("green".into(), colour_png([0, 220, 0])), ("blue".into(), colour_png([0, 0, 220]))]);
+        d.apply("deck-view", &view(1, vec![wheel_tile(["red", "green", "blue"])]));
+        d.set_clock(1000);
+        redrawn(d.dial_turn(0, -1));
+        let end = d.tick(1200);
+        let Draw::Section { image, .. } = &end[0] else { panic!() };
+        assert!(image.get_pixel(100, 40)[2] > 150, "blue (the one before red) is in front");
+        // The host sends the view again (a title changed somewhere): the device keeps its place.
+        let (_, draws) = d.apply("deck-view", &view(2, vec![wheel_tile(["red", "green", "blue"])]));
+        let Draw::Section { image, .. } = &draws[0] else { panic!() };
+        assert!(image.get_pixel(100, 40)[2] > 150, "still blue in front");
+        // A wheel of one has nothing to turn to.
+        d.apply("deck-view", &view(3, vec![slot_tile("w", "wheel", &["red"])]));
+        assert!(matches!(d.dial_turn(0, 1), Turn::Nothing));
     }
 
     #[test]
@@ -758,14 +902,44 @@ mod tests {
     }
 
     #[test]
-    fn dials_turn_and_press_and_a_strip_tap_is_the_dial_press() {
+    fn a_dial_asks_the_host_only_to_run_an_action_and_a_wheel_or_stack_switching_is_its_own() {
+        let ran = |tile: &str, item: &str, trigger: &str, ticks: i32| Some(json!({ "intent": "dial_item", "tile": tile, "item": item, "trigger": trigger, "ticks": ticks }));
         let mut d = deck();
-        d.apply("deck-view", &view(1, vec![tile("s0", "dials", 0, 0, "dial_slot"), tile("s1", "dials", 1, 0, "empty")]));
-        assert_eq!(d.dial_turn(0, -3), Some(json!({ "intent": "dial_turn", "tile": "s0", "ticks": -3 })));
-        assert_eq!(d.dial_turn(0, 0), None);
-        assert_eq!(d.dial_press(0), Some(json!({ "intent": "press", "tile": "s0" })));
-        assert_eq!(d.dial_turn(1, 1), None, "an empty dial");
-        assert_eq!(d.dial_press(3), None);
+        let at = |i: usize, mut t: Value| {
+            t["col"] = json!(i);
+            t
+        };
+        d.apply("deck-view", &view(1, vec![at(0, slot_tile("single", "single", &["vol"])), at(1, slot_tile("stack", "stack", &["a", "b"])), at(2, slot_tile("wheel", "wheel", &["x", "y", "z"])), at(3, slot_tile("trig", "trigger", &["l", "p", "r"]))]));
+        // A single: left, right and press run its action.
+        assert_eq!(ask(d.dial_turn(0, -3)), ran("single", "vol", "left", 3));
+        assert_eq!(ask(d.dial_press(0)), ran("single", "vol", "press", 1));
+        // A stack: a turn runs the dial in front, a press switches to the next dial and the host hears nothing.
+        assert_eq!(ask(d.dial_turn(1, 2)), ran("stack", "a", "right", 2));
+        assert!(!redrawn(d.dial_press(1)).is_empty());
+        assert_eq!(ask(d.dial_turn(1, 1)), ran("stack", "b", "right", 1), "the next dial is in front now");
+        redrawn(d.dial_press(1));
+        assert_eq!(ask(d.dial_turn(1, 1)), ran("stack", "a", "right", 1), "and it wraps");
+        // A wheel: a turn never reaches the host; a press runs the action in front.
+        redrawn(d.dial_turn(2, 1));
+        assert_eq!(ask(d.dial_press(2)), ran("wheel", "y", "press", 1));
+        redrawn(d.dial_turn(2, -2));
+        assert_eq!(ask(d.dial_press(2)), ran("wheel", "z", "press", 1), "wraps backwards");
+        // A trigger: left press right.
+        assert_eq!(ask(d.dial_turn(3, -1)), ran("trig", "l", "press", 1));
+        assert_eq!(ask(d.dial_turn(3, 4)), ran("trig", "r", "press", 1));
+        assert_eq!(ask(d.dial_press(3)), ran("trig", "p", "press", 1));
+        assert_eq!(ask(d.dial_turn(0, 0)), None);
+        assert_eq!(ask(d.dial_turn(7, 1)), None, "no dial there");
+    }
+
+    #[test]
+    fn a_dial_action_placed_on_a_dial_directly_and_an_empty_dial() {
+        let mut d = deck();
+        d.apply("deck-view", &view(1, vec![tile("s0", "dials", 0, 0, "dial"), tile("s1", "dials", 1, 0, "empty")]));
+        assert_eq!(ask(d.dial_turn(0, -3)), Some(json!({ "intent": "dial_turn", "tile": "s0", "ticks": -3 })));
+        assert_eq!(ask(d.dial_press(0)), Some(json!({ "intent": "press", "tile": "s0" })));
+        assert_eq!(ask(d.dial_turn(1, 1)), None, "an empty dial");
+        assert_eq!(ask(d.dial_press(3)), None);
     }
 
     #[test]
@@ -773,7 +947,7 @@ mod tests {
         let mut d = deck();
         let mut t = tile("s0", "dials", 0, 0, "dial_slot");
         t["slider"] = json!({ "value": 50.0, "min": 0.0, "max": 100.0 });
-        t["dial"] = json!({ "layout": "stack", "index": 1, "count": 3, "item": "x" });
+        t["dial"] = json!({ "layout": "stack", "all": [slot_item("a"), slot_item("b"), slot_item("c")] });
         let (_, with) = d.apply("deck-view", &view(1, vec![t]));
         let (_, without) = d.apply("deck-view", &view(2, vec![tile("s0", "dials", 0, 0, "dial_slot")]));
         assert_ne!(with, without);
@@ -795,6 +969,6 @@ mod tests {
         assert_eq!(draws.len(), 1);
         assert!(matches!(&draws[0], Draw::Key { index: 3, image } if image.dimensions() == (72, 72)));
         assert_eq!(d.key_down(3), Some(json!({ "intent": "press", "tile": "k" })));
-        assert_eq!(d.dial_press(0), None);
+        assert_eq!(ask(d.dial_press(0)), None);
     }
 }
