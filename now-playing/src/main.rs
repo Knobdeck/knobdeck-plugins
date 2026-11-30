@@ -44,9 +44,9 @@ fn player_input() -> Value {
 
 fn track_label(s: &Session) -> String {
     match (s.title.is_empty(), s.artist.is_empty()) {
-        (true, _) => s.app.clone(),
-        (false, true) => s.title.clone(),
-        (false, false) => format!("{}\n{}", s.title, s.artist),
+        (true, _) => knobdeck_sdk::fit(&s.app, 14),
+        (false, true) => knobdeck_sdk::fit(&s.title, 14),
+        (false, false) => format!("{}\n{}", knobdeck_sdk::fit(&s.title, 14), knobdeck_sdk::fit(&s.artist, 14)),
     }
 }
 

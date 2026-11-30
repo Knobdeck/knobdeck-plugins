@@ -94,10 +94,11 @@ fn ago(ms: u64) -> String {
 
 fn session_visual(s: &Session, show_agent: bool) -> Visual {
     let head = if show_agent {
-        format!("{} · {}", store::agent_name(&s.agent), s.name())
+        format!("{} {}", store::agent_name(&s.agent), s.name())
     } else {
         s.name()
     };
+    let head: String = head.chars().take(16).collect();
     let tail = match s.status {
         Status::Working | Status::Approval | Status::Input | Status::Done => {
             format!("{}{}", s.status.label(), ago(s.since))
@@ -206,14 +207,14 @@ fn answer_visual(allow: bool) -> Result<Visual> {
             } else {
                 String::new()
             };
-            let short: String = p.summary().chars().take(40).collect();
+            let short: String = p.summary().chars().take(24).collect();
             Visual::new()
                 .label(format!("{verb}{more}\n{short}"))
                 .icon(icon)
                 .state("attention")
         }
         None => Visual::new()
-            .label(format!("{verb}\nNothing to answer"))
+            .label(format!("{verb}\nNone waiting"))
             .icon(icon)
             .state("idle"),
     })
@@ -304,13 +305,15 @@ fn gauge(pct: f64, color: &str) -> String {
     ))
 }
 
-/// The tile's value (its title shows it where the user put `{0}`, a new tile starts as
-/// `Claude {0}`): the window's use and when it resets, or why there is none. The title is the
-/// user's; only the value and the gauge come from here.
+/// The tile's whole title and gauge: the window's use and when it resets, or why there is none.
 fn limits_visual(p: Provider, window: &str) -> Visual {
     let color = match p {
         Provider::Claude => "#D97757",
         Provider::Codex => "#6C7BFF",
+    };
+    let name = match p {
+        Provider::Claude => "Claude",
+        Provider::Codex => "Codex",
     };
     let d = data();
     let snap = limits::read(&d, p);
@@ -320,7 +323,7 @@ fn limits_visual(p: Provider, window: &str) -> Visual {
             let w = w.at(now);
             let reset = w
                 .resets_at
-                .map(|t| format!(" · {}", limits::left(t)))
+                .map(|t| format!("\n{}", limits::left(t)))
                 .unwrap_or_default();
             let wname = if w.name().is_empty() {
                 window.to_string()
@@ -328,11 +331,11 @@ fn limits_visual(p: Provider, window: &str) -> Visual {
                 w.name()
             };
             Visual::new()
-                .value(format!("{wname} {:.0}%{reset}", w.used))
+                .label(format!("{wname} {:.0}%{reset}", w.used))
                 .icon(gauge(w.used, color))
         }
-        None if !snap.wins.is_empty() => Visual::new().value("not on this plan").icon("circle-off"),
-        None => Visual::new().value(limits::why_empty(&d, p)).icon("circle-alert"),
+        None if !snap.wins.is_empty() => Visual::new().label("Not on\nthis plan").icon("circle-off"),
+        None => Visual::new().label(format!("{name}\n{}", limits::why_short(&d, p))).icon("circle-alert"),
     }
 }
 
@@ -342,12 +345,7 @@ fn limits_action(
     p: Provider,
     windows: &'static [(&'static str, &'static str)],
 ) -> Action {
-    let title = match p {
-        Provider::Claude => "Claude {0}",
-        Provider::Codex => "Codex {0}",
-    };
     Action::button(id, label)
-        .title(title)
         .icon("gauge")
         .inputs(vec![
             input::select("window", "Usage type", windows).with("default", windows[0].0)

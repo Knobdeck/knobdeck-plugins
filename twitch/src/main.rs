@@ -46,7 +46,7 @@ fn chat_mode(id: &str, label: &str, icon: &str, field: &'static str) -> Action {
 fn viewers_label() -> Result<String> {
     let s = helix::get(&format!("/streams?user_id={}", helix::me()?))?;
     Ok(match s["data"][0]["viewer_count"].as_i64() {
-        Some(n) => format!("{n} watching"),
+        Some(n) => format!("{n}\nwatching"),
         None => "Offline".into(),
     })
 }
@@ -223,7 +223,7 @@ fn main() {
         .action(
             Action::button("viewers", "Viewer Count")
                 .icon("eye")
-                .live(Duration::from_secs(30), |_| Ok(Visual::new().label(viewers_label().unwrap_or_else(|e| e.message().to_string()))))
+                .live(Duration::from_secs(30), |_| Ok(Visual::new().label(viewers_label().unwrap_or_else(|e| knobdeck_sdk::fit(e.message(), 12)))))
                 .on_press(|ctx| {
                     ctx.set_label(viewers_label()?);
                     Ok(())

@@ -94,7 +94,7 @@ fn step_of(inputs: &Value) -> i64 {
 }
 
 fn counter_label(name: &str, v: i64) -> String {
-    format!("{name}\n{v}")
+    format!("{}\n{v}", knobdeck_sdk::fit(name, 12))
 }
 
 /// Show counter `name` on every Counter key and Counter value with that name.
@@ -344,7 +344,7 @@ fn main() {
                     let entry = tally_entry(&ic.inputs);
                     Ok(match tally_path(&ic.input_str("file")) {
                         Ok(p) => tally_visual(&p, &entry),
-                        Err(e) => Visual::new().label(e.message().to_string()),
+                        Err(e) => Visual::new().label(knobdeck_sdk::fit(e.message(), 12)),
                     })
                 })
                 .on_press(|ctx| {

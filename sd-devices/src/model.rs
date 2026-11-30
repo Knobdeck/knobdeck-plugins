@@ -32,6 +32,8 @@ pub struct Tile {
     pub error: bool,
     /// A slider-like value 0..=1, from the tile's bar.
     pub value: Option<f32>,
+    /// A dial slot's number as text (`42%`), from its current action.
+    pub text: Option<String>,
     /// A dial slot's layout (`single`, `stack`, `wheel`, `trigger`).
     pub layout: String,
     /// Every action of a dial slot, in role order (a trigger's empty places are None). Which one is in
@@ -48,6 +50,17 @@ pub struct Entry {
     pub title: String,
     pub icon: Option<(String, u32, u32)>,
     pub picture: bool,
+    /// The bar 0..=1 and the number as text (`42%`), when the action has a range.
+    pub value: Option<f32>,
+    pub text: Option<String>,
+}
+
+/// A host bar (`value`, `min`, `max`) as 0..=1.
+fn bar(slider: &Value) -> Option<f32> {
+    slider["value"].as_f64().map(|x| {
+        let (min, max) = (slider["min"].as_f64().unwrap_or(0.0), slider["max"].as_f64().unwrap_or(100.0));
+        if max > min { ((x - min) / (max - min)).clamp(0.0, 1.0) as f32 } else { 0.0 }
+    })
 }
 
 /// An icon descriptor of the host: its image id and the size of one frame.
@@ -75,10 +88,7 @@ impl Tile {
         let cols = v["icon"]["cols"].as_u64().unwrap_or(1).max(1) as u32;
         let delays: Vec<u32> = v["icon"]["delays_ms"].as_array().map(|a| a.iter().filter_map(Value::as_u64).map(|d| d as u32).collect()).unwrap_or_default();
         let slider = &v["slider"];
-        let value = slider["value"].as_f64().map(|x| {
-            let (min, max) = (slider["min"].as_f64().unwrap_or(0.0), slider["max"].as_f64().unwrap_or(100.0));
-            if max > min { ((x - min) / (max - min)).clamp(0.0, 1.0) as f32 } else { 0.0 }
-        });
+        let value = bar(slider);
         Some(Tile {
             id: v["id"].as_str()?.to_owned(),
             region: v["region"].as_str().unwrap_or("").to_owned(),
@@ -93,6 +103,7 @@ impl Tile {
             delays,
             error: v["error"].is_string(),
             value,
+            text: v["value_text"].as_str().map(str::to_owned),
             layout: v["dial"]["layout"].as_str().unwrap_or("").to_owned(),
             all: v["dial"]["all"]
                 .as_array()
@@ -105,6 +116,8 @@ impl Tile {
                                 title: e["title"].as_str().unwrap_or_default().to_owned(),
                                 icon: icon_desc(&e["icon"]),
                                 picture: e["icon"]["image"].as_bool().unwrap_or(false),
+                                value: bar(&e["slider"]),
+                                text: e["value_text"].as_str().map(str::to_owned),
                             })
                         })
                         .collect()
@@ -427,8 +440,8 @@ impl<'f> Deck<'f> {
                 let entry_icon = cur.and_then(|e| self.entry_icon(e));
                 let position = (t.layout == "stack" && t.all.len() > 1).then(|| (self.pos(t), t.all.len()));
                 let art = match cur {
-                    Some(e) => DialArt { title: &e.title, icon: entry_icon.as_ref(), picture: e.picture, value: t.value, position, error: e.error },
-                    None => DialArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, value: t.value, position: None, error: t.error },
+                    Some(e) => DialArt { title: &e.title, icon: entry_icon.as_ref(), picture: e.picture, value: e.value, text: e.text.as_deref(), position, error: e.error },
+                    None => DialArt { title: &t.title, icon: icon.as_ref(), picture: t.picture, value: t.value, text: t.text.as_deref(), position: None, error: t.error },
                 };
                 let (w, h) = self.spec.section_px;
                 let base = self.under(self.spec.section_rect(t.col));
@@ -951,6 +964,28 @@ mod tests {
         let (_, with) = d.apply("deck-view", &view(1, vec![t]));
         let (_, without) = d.apply("deck-view", &view(2, vec![tile("s0", "dials", 0, 0, "dial_slot")]));
         assert_ne!(with, without);
+    }
+
+    #[test]
+    fn a_dial_items_bar_and_number_change_its_picture() {
+        let font = render::FontRef::try_from_slice(include_bytes!("../assets/DejaVuSans.ttf")).unwrap();
+        let mut d = Deck::new(MODELS[0], Look::dark(), Some(font));
+        let mut plain = slot_item("a");
+        let mut ranged = slot_item("a");
+        ranged["slider"] = json!({ "value": 30.0, "min": 0.0, "max": 100.0 });
+        ranged["value_text"] = json!("30%");
+        let mut t = tile("s0", "dials", 0, 0, "dial_slot");
+        t["dial"] = json!({ "layout": "single", "all": [plain.take()] });
+        let (_, a) = d.apply("deck-view", &view(1, vec![t.clone()]));
+        t["dial"] = json!({ "layout": "single", "all": [ranged.clone()] });
+        let (_, b) = d.apply("deck-view", &view(2, vec![t.clone()]));
+        assert_ne!(a, b, "the bar and the number are drawn");
+        let mut moved = ranged;
+        moved["slider"]["value"] = json!(60.0);
+        moved["value_text"] = json!("60%");
+        t["dial"] = json!({ "layout": "single", "all": [moved] });
+        let (_, c) = d.apply("deck-view", &view(3, vec![t]));
+        assert_ne!(b, c, "a new value redraws the section");
     }
 
     #[test]

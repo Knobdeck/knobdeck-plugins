@@ -103,13 +103,13 @@ fn module_label(m: &str) -> &str {
 fn status_label() -> String {
     let l = link();
     match l.status() {
-        Status::Offline => "Lightroom offline".into(),
-        Status::Pending => "Allow KnobDeck in Lightroom".into(),
-        Status::Denied => "Refused in Lightroom".into(),
+        Status::Offline => "Lightroom\noffline".into(),
+        Status::Pending => "Allow in\nLightroom".into(),
+        Status::Denied => "Refused in\nLightroom".into(),
         Status::Linked { .. } => {
             let m = l.module().map(|m| module_label(&m).to_string()).unwrap_or_else(|| "Lightroom".into());
             match l.photo() {
-                Some(p) => format!("{m}\n{}", p.name),
+                Some(p) => format!("{m}\n{}", knobdeck_sdk::fit(&p.name, 12)),
                 None => m,
             }
         }

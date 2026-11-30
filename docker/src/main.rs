@@ -69,10 +69,11 @@ fn run_label(on: bool) -> &'static str {
 /// Short text for a key: "Up 3 hours", "healthy", "Exited (0)".
 fn status_label(c: &Container) -> String {
     let s = c.status.split(" (").next().unwrap_or(&c.status).to_string();
+    let name = knobdeck_sdk::fit(&c.name, 12);
     match (c.running(), c.health()) {
-        (true, Some(h)) => format!("{}\n{h}", c.name),
-        (true, None) => format!("{}\n{s}", c.name),
-        (false, _) => format!("{}\n{}", c.name, if c.state == "exited" { "Stopped" } else { &c.state }),
+        (true, Some(h)) => format!("{name}\n{h}"),
+        (true, None) => format!("{name}\n{}", knobdeck_sdk::fit(&s, 12)),
+        (false, _) => format!("{name}\n{}", if c.state == "exited" { "Stopped" } else { &c.state }),
     }
 }
 

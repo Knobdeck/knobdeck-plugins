@@ -98,11 +98,11 @@ fn fmt(v: f64) -> String {
 /// The status key's label: "Sculpt · Cube".
 fn status_label(s: &Value) -> String {
     if s.is_null() {
-        return "Blender offline".into();
+        return "Blender\noffline".into();
     }
     let mode = s["mode_label"].as_str().unwrap_or("Blender");
     match s["object"].as_str() {
-        Some(o) if !o.is_empty() => format!("{mode} · {o}"),
+        Some(o) if !o.is_empty() => format!("{}\n{}", knobdeck_sdk::fit(mode, 12), knobdeck_sdk::fit(o, 12)),
         _ => mode.to_string(),
     }
 }
@@ -455,7 +455,7 @@ mod tests {
             "transform": {"location": [1.0, 2.5, -0.1234], "rotation": [0.0, 90.0, 0.0], "scale": [1, 1, 1]}
         });
         let k: HashMap<String, String> = key_states(&s).into_iter().collect();
-        assert_eq!(k["status"], "Sculpt · Cube");
+        assert_eq!(k["status"], "Sculpt\nCube");
         assert_eq!(k["play-pause"], "playing");
         assert_eq!(k["overlays"], "off");
         assert_eq!(k["xray"], "on");
@@ -467,7 +467,7 @@ mod tests {
         assert_eq!(k["transform:rotation:y"], "90");
         let offline: HashMap<String, String> = key_states(&Value::Null).into_iter().collect();
         assert_eq!(offline.len(), 1);
-        assert_eq!(offline["status"], "Blender offline");
+        assert_eq!(offline["status"], "Blender\noffline");
         let no_object = json!({"mode_label": "Object", "object": null});
         assert_eq!(status_label(&no_object), "Object");
     }

@@ -108,7 +108,7 @@ fn readout(ic: &InitialCtx) -> knobdeck_sdk::Result<Visual> {
     let alert = alerting(ic, s);
     Ok(Visual::new()
         .state(if alert { "alert" } else { "normal" })
-        .label(format!("{}\n{}", short_name(ic, &id, s), sensors::format(s, unit_f)))
+        .label(format!("{}\n{}", knobdeck_sdk::fit(short_name(ic, &id, s), 10), sensors::format(s, unit_f)))
         .icon(if alert { "triangle-alert" } else { sensors::icon(s.kind) }))
 }
 
@@ -129,7 +129,7 @@ fn gauge_visual(ic: &InitialCtx) -> knobdeck_sdk::Result<Visual> {
     let alert = alerting(ic, s);
     Ok(Visual::new()
         .state(if alert { "alert" } else { "normal" })
-        .label(format!("{} {}", short_name(ic, &id, s), sensors::format(s, unit_f)))
+        .label(format!("{} {}", knobdeck_sdk::fit(short_name(ic, &id, s), 6), sensors::format(s, unit_f)))
         .icon(gauge(frac, &gauge_text(s, unit_f), alert)))
 }
 
@@ -141,7 +141,7 @@ fn pair(ic: &InitialCtx) -> knobdeck_sdk::Result<Visual> {
         match sensors::find(&scan, &id) {
             Some(s) => {
                 let name = sensors::auto_short(&id).map(str::to_string).unwrap_or_else(|| if s.name.is_empty() { s.group.clone() } else { s.name.clone() });
-                format!("{name} {}", sensors::format(s, unit_f))
+                format!("{} {}", knobdeck_sdk::fit(&name, 6), sensors::format(s, unit_f))
             }
             None => format!("{} n/a", sensors::auto_short(&id).unwrap_or("Sensor")),
         }
